@@ -43,7 +43,8 @@ export function AuthProvider({ children }) {
   // Google: the API sends the browser to Supabase/Google, which returns to /auth/callback
   const signInWithGoogle = (from) => {
     if (from) sessionStorage.setItem('ellas-from', from)
-    window.location.href = `${import.meta.env.VITE_API_URL || ''}/api/auth/google`
+    const q = from ? `?from=${encodeURIComponent(from)}` : ''
+    window.location.href = `${import.meta.env.VITE_API_URL || ''}/api/auth/google${q}`
   }
 
   return (

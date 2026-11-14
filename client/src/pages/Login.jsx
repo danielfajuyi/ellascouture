@@ -30,6 +30,12 @@ export default function Login() {
   const [showPw, setShowPw] = useState(false)
 
   useEffect(() => {
+    const q = new URLSearchParams(loc.search)
+    const urlErr = q.get('error')
+    if (urlErr) setErr(decodeURIComponent(urlErr))
+  }, [loc.search])
+
+  useEffect(() => {
     if (!loading && user) nav(from || (isAdmin ? '/admin' : '/dashboard'), { replace: true })
   }, [user, loading, isAdmin])
 
