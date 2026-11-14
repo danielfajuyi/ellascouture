@@ -293,3 +293,4 @@ alter table public.payments enable row level security;
 alter table public.bookings enable row level security;
 alter table public.contact_messages enable row level security;
 alter table public.message_log enable row level security;
+
