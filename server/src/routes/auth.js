@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import crypto from 'node:crypto'
 import rateLimit from 'express-rate-limit'
 import { db } from '../lib/db.js'
 import { authClient } from '../lib/authClient.js'
@@ -72,7 +73,7 @@ r.get('/google', (req, res) => {
   res.redirect(url.toString())
 })
 
-r.get('/google/callback', wrap(async (req, res) => {
+r.get('/google/callback', async (req, res) => {
   const fail = (msg) => res.redirect(`${siteUrl(req)}/login?error=${encodeURIComponent(msg)}`)
   if (!googleReady()) return fail('Google sign-in is not configured.')
   if (!req.query.code) return fail('Google sign-in was cancelled.')
@@ -83,74 +84,87 @@ r.get('/google/callback', wrap(async (req, res) => {
     if (typeof parsed.from === 'string' && parsed.from.startsWith('/')) from = parsed.from
   } catch {}
 
-  // 1) Exchange code for tokens with Google
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      code: String(req.query.code),
-      client_id: process.env.GOOGLE_CLIENT_ID,
-      client_secret: process.env.GOOGLE_CLIENT_SECRET,
-      redirect_uri: googleRedirectUri(req),
-      grant_type: 'authorization_code',
-    }),
-  })
-  const tokens = await tokenRes.json()
-  if (!tokens.id_token) return fail(tokens.error_description || 'Could not complete Google sign-in.')
+  try {
+    // 1) Exchange code for tokens with Google
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(req.query.code),
+        client_id: process.env.GOOGLE_CLIENT_ID,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: googleRedirectUri(req),
+        grant_type: 'authorization_code',
+      }),
+    })
+    const tokens = await tokenRes.json()
+    if (!tokens.id_token) return fail(tokens.error_description || tokens.error || 'Could not complete Google sign-in.')
 
-  // 2) Get user info from Google
-  const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${tokens.id_token}`)
-  const info = await infoRes.json()
-  if (!info.email) return fail('Google did not share an email address.')
+    // 2) Get user info from Google
+    const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${tokens.id_token}`)
+    const info = await infoRes.json()
+    if (!info.email) return fail('Google did not share an email address.')
 
-  const email = String(info.email).toLowerCase().trim()
-  const fullName = info.name || email.split('@')[0]
-  const isAdmin = email === process.env.ADMIN_EMAIL?.toLowerCase().trim()
+    const email = String(info.email).toLowerCase().trim()
+    const fullName = info.name || email.split('@')[0]
+    const isAdmin = email === process.env.ADMIN_EMAIL?.toLowerCase().trim()
 
-  // 3) Find or create user in Supabase
-  let userId = null
-  let role = isAdmin ? 'admin' : 'client'
+    // 3) Find or create user in Supabase
+    let userId = null
+    let role = isAdmin ? 'admin' : 'client'
 
-  const { data: usersData } = await db.auth.admin.listUsers().catch(() => ({ data: { users: [] } }))
-  const existingUser = (usersData?.users || []).find((u) => u.email?.toLowerCase() === email)
+    try {
+      const { data: usersData } = await db.auth.admin.listUsers()
+      const existingUser = (usersData?.users || []).find((u) => u.email?.toLowerCase() === email)
 
-  if (existingUser) {
-    userId = existingUser.id
-    const { data: prof } = await db.from('profiles').select('role').eq('id', userId).maybeSingle()
-    if (prof?.role) role = prof.role
-  } else {
-    const { data: newUser, error: createErr } = await db.auth.admin.createUser({
-      email,
-      email_confirm: true,
-      user_metadata: { full_name: fullName, avatar_url: info.picture || '' },
-    }).catch((e) => ({ error: e }))
+      if (existingUser) {
+        userId = existingUser.id
+        const prof = await db.from('profiles').select('role').eq('id', userId).maybeSingle()
+        if (prof?.data?.role) role = prof.data.role
+      } else {
+        const { data: newUser, error: createErr } = await db.auth.admin.createUser({
+          email,
+          email_confirm: true,
+          user_metadata: { full_name: fullName, avatar_url: info.picture || '' },
+        })
 
-    if (!createErr && newUser?.user) {
-      userId = newUser.user.id
-    } else {
-      const crypto = await import('crypto')
-      userId = crypto.randomUUID()
+        if (!createErr && newUser?.user) {
+          userId = newUser.user.id
+        } else {
+          userId = crypto.randomUUID()
+        }
+      }
+    } catch (dbErr) {
+      console.warn('Supabase user lookup/create warning:', dbErr.message)
+      userId = userId || crypto.randomUUID()
     }
+
+    // Ensure profile exists in profiles table
+    try {
+      await db.from('profiles').upsert({
+        id: userId,
+        full_name: fullName,
+        email: email,
+        role: role,
+      })
+    } catch (profErr) {
+      console.warn('Profile upsert warning:', profErr.message)
+    }
+
+    // 4) Sign session token
+    const token = signToken({
+      id: userId,
+      email: email,
+      full_name: fullName,
+      role: role,
+    })
+
+    return res.redirect(`${siteUrl(req)}/auth/callback?token=${encodeURIComponent(token)}&from=${encodeURIComponent(isAdmin ? '/admin' : from)}`)
+  } catch (err) {
+    console.error('Google callback error:', err)
+    return fail(err.message || 'Authentication error. Please try again.')
   }
-
-  // Ensure profile exists in profiles table
-  await db.from('profiles').upsert({
-    id: userId,
-    full_name: fullName,
-    email: email,
-    role: role,
-  }).catch(() => {})
-
-  // 4) Sign session token
-  const token = signToken({
-    id: userId,
-    email: email,
-    full_name: fullName,
-    role: role,
-  })
-
-  res.redirect(`${siteUrl(req)}/auth/callback?token=${encodeURIComponent(token)}&from=${encodeURIComponent(isAdmin ? '/admin' : from)}`)
-}))
+})
 
 // Password reset: email a link, then set a new password with the token from that link.
 r.post('/forgot', authLimiter, wrap(async (req, res) => {

@@ -35,8 +35,8 @@ app.use('/api/cron', cronRoutes)
 
 app.use((_req, res) => res.status(404).json({ error: 'Not found' }))
 app.use((err, _req, res, _next) => {
-  if (!err.status || err.status >= 500) console.error(err)
-  res.status(err.status || 500).json({ error: err.status ? err.message : 'Server error' })
+  if (!err.status || err.status >= 500) console.error('API Error:', err)
+  res.status(err.status || 500).json({ error: err.message || 'Server error' })
 })
 
 export default app
