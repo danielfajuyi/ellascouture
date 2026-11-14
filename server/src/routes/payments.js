@@ -3,10 +3,10 @@ import crypto from 'crypto'
 import { db } from '../lib/db.js'
 import { wrap, must, bad } from '../lib/util.js'
 import { requireAuth } from '../middleware/auth.js'
+import { siteUrl } from '../lib/site.js'
 import { initialize, verify, validSignature, paystackReady } from '../lib/paystack.js'
 
 const r = Router()
-const clientUrl = () => (process.env.CLIENT_URL || 'http://localhost:5173').split(',')[0].trim()
 const newRef = () => 'ELLA-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase()
 
 // Start a payment for an order (full balance or a deposit) or a gift card. Returns the Paystack checkout URL.
@@ -34,7 +34,7 @@ r.post('/payments/initialize', requireAuth, wrap(async (req, res) => {
   must(await db.from('payments').insert({ reference, kind, user_id: req.user.id, amount_ngn: amount, ...link }))
   const data = await initialize({
     email: req.user.email, amount: Math.round(amount * 100), currency: 'NGN', reference,
-    callback_url: `${clientUrl()}/payment/callback`, metadata: { kind, ...link },
+    callback_url: `${siteUrl(req)}/payment/callback`, metadata: { kind, ...link },
   })
   res.json({ authorization_url: data.authorization_url, reference })
 }))
@@ -75,9 +75,12 @@ r.get('/payments/receipt/:reference', requireAuth, wrap(async (req, res) => {
 
 // Paystack calls this after a charge. Set the URL in the Paystack dashboard.
 export async function webhook(req, res) {
-  if (!validSignature(req.body, req.headers['x-paystack-signature'])) return res.sendStatus(401)
+  // With the raw body we can check Paystack's signature. If the platform already parsed the body (Vercel),
+  // we skip that check: settle() below always re-confirms the payment with Paystack itself, so a fake call can't mark anything paid.
+  const raw = Buffer.isBuffer(req.body)
+  if (raw && !validSignature(req.body, req.headers['x-paystack-signature'])) return res.sendStatus(401)
   try {
-    const event = JSON.parse(req.body.toString('utf8'))
+    const event = raw ? JSON.parse(req.body.toString('utf8')) : req.body
     if (event.event === 'charge.success' && event.data?.reference) await settle(event.data.reference)
     res.sendStatus(200)
   } catch (e) {

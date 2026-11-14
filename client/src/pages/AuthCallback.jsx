@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { setToken } from '../lib/api'
+import { setSession } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 
+// Google sign-in returns here with the session in the address (after the #).
 export default function AuthCallback() {
   const nav = useNavigate()
   const { user, isAdmin, loading, refreshProfile } = useAuth()
+  const [problem, setProblem] = useState('')
   const [slow, setSlow] = useState(false)
 
   useEffect(() => {
-    // Check hash or query for access_token (standard OAuth response)
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
-    const searchParams = new URLSearchParams(window.location.search)
-    const token = hashParams.get('access_token') || searchParams.get('token') || searchParams.get('access_token')
-
-    if (token) {
-      setToken(token)
-      refreshProfile()
-    }
+    const h = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const q = new URLSearchParams(window.location.search)
+    const err = h.get('error_description') || q.get('error_description')
+    if (err) return setProblem(decodeURIComponent(err.replace(/\+/g, ' ')))
+    const token = h.get('access_token') || q.get('access_token') || q.get('token')
+    if (!token) return setProblem('Google did not return a sign-in. Please try again.')
+    setSession(token, h.get('refresh_token') || q.get('refresh_token'))
+    window.history.replaceState(null, '', window.location.pathname) // keep the token out of the address bar
+    refreshProfile()
   }, [])
 
   useEffect(() => {
@@ -26,18 +28,15 @@ export default function AuthCallback() {
     sessionStorage.removeItem('ellas-from')
     nav(from || (isAdmin ? '/admin' : '/dashboard'), { replace: true })
   }, [user, loading, isAdmin])
-
-  useEffect(() => {
-    const t = setTimeout(() => setSlow(true), 8000)
-    return () => clearTimeout(t)
-  }, [])
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(t) }, [])
 
   return (
     <section className="sec top">
-      <div className="wrap" style={{ maxWidth: 520 }}>
-        <p className="kicker">One moment</p>
-        <h1 className="h2">Signing you in…</h1>
-        {slow && !user && <p className="muted" style={{ marginTop: 24 }}>This is taking a while. <Link to="/login" style={{ textDecoration: 'underline' }}>Try signing in again</Link>.</p>}
+      <div className="wrap" style={{ maxWidth: 520, display: 'grid', gap: 20 }}>
+        <p className="kicker">{problem ? 'Sign-in problem' : 'One moment'}</p>
+        <h1 className="h2">{problem ? 'We couldn’t sign you in' : 'Signing you in…'}</h1>
+        {problem && <p className="err">{problem}</p>}
+        {(problem || (slow && !user)) && <p className="muted"><Link to="/login" style={{ textDecoration: 'underline' }}>Back to sign in</Link></p>}
       </div>
     </section>
   )

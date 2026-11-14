@@ -59,6 +59,7 @@ export default function Finance() {
             <Kpi label="Income" value={naira(s.income)} />
             <Kpi label="Expenses" value={naira(s.expenses)} />
             <Kpi label="Net profit" value={naira(s.net)} sub={`${s.count} entries`} />
+            {s.vatIncluded !== undefined && <Kpi label={`VAT included in income (${s.vatRate}%)`} value={naira(s.vatIncluded)} sub="estimate: confirm with your accountant" />}
           </div>
           <div className="split" style={{ gap: 48, marginBottom: 56 }}>
             <div style={{ flex: '2 1 480px' }}>

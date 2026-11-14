@@ -1,0 +1,7 @@
+node_modules
+.env
+**/.env
+client/node_modules
+server/node_modules
+READMEdev.md
+client/READMEdev.md

@@ -12,6 +12,8 @@ import About from './pages/About'
 import Gallery from './pages/Gallery'
 import Login from './pages/Login'
 import AuthCallback from './pages/AuthCallback'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 import PaymentCallback from './pages/PaymentCallback'
 import Receipt from './pages/Receipt'
 import Dashboard from './pages/Dashboard'
@@ -19,6 +21,7 @@ import AdminAuth from './pages/admin/AdminAuth'
 import AdminLayout from './pages/admin/AdminLayout'
 import Overview from './pages/admin/Overview'
 import Orders from './pages/admin/Orders'
+import Clients from './pages/admin/Clients'
 import Products from './pages/admin/Products'
 import Inventory from './pages/admin/Inventory'
 import Tasks from './pages/admin/Tasks'
@@ -42,6 +45,8 @@ export default function App() {
         <Route path="gallery" element={<Gallery />} />
         <Route path="login" element={<Login />} />
         <Route path="auth/callback" element={<AuthCallback />} />
+        <Route path="forgot-password" element={<ForgotPassword />} />
+        <Route path="reset-password" element={<ResetPassword />} />
         <Route path="payment/callback" element={<RequireAuth><PaymentCallback /></RequireAuth>} />
         <Route path="dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
       </Route>
@@ -53,6 +58,7 @@ export default function App() {
       <Route path="admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
         <Route index element={<Overview />} />
         <Route path="orders" element={<Orders />} />
+        <Route path="clients" element={<Clients />} />
         <Route path="products" element={<Products />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="tasks" element={<Tasks />} />

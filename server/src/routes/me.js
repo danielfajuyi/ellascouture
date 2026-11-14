@@ -79,4 +79,13 @@ r.post('/gift-cards', requireAuth, wrap(async (req, res) => {
   res.status(201).json(must(await db.from('gift_cards').insert(row).select('id,amount_ngn,status').single()))
 }))
 
+// Use a gift card balance towards an order
+r.post('/gift-cards/redeem', requireAuth, wrap(async (req, res) => {
+  const { code, order_id } = req.body || {}
+  if (!code?.trim() || !order_id) return bad(res, 'Enter a gift card code')
+  const { data, error } = await db.rpc('redeem_gift_card', { p_code: code, p_order: order_id, p_user: req.user.id })
+  if (error) return bad(res, error.message)
+  res.json({ applied_ngn: Number(data) })
+}))
+
 export default r

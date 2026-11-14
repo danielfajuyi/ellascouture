@@ -3,6 +3,7 @@ import { db } from '../lib/db.js'
 import { wrap, must, bad, pick } from '../lib/util.js'
 import { requireAdmin } from '../middleware/auth.js'
 import { sendSms, sendWhatsApp, normalizePhone } from '../lib/messaging.js'
+import { notifyPhone } from '../lib/notify.js'
 
 const r = Router()
 r.use(requireAdmin)
@@ -53,7 +54,17 @@ r.patch('/orders/:id', wrap(async (req, res) => {
     const cur = must(await db.from('orders').select('status').eq('id', req.params.id).maybeSingle())
     if (cur?.status === 'requested') patch.status = 'quoted' // pricing a request = sending a quote
   }
-  res.json(must(await db.from('orders').update(patch).eq('id', req.params.id).select().single()))
+  const before = req.body?.notify ? must(await db.from('orders').select('stage, products(name), profiles(full_name, phone)').eq('id', req.params.id).maybeSingle()) : null
+  const updated = must(await db.from('orders').update(patch).eq('id', req.params.id).select().single())
+  let notified = null
+  if (before && patch.stage && patch.stage !== before.stage && before.profiles?.phone) {
+    const name = before.profiles.full_name || 'there', piece = before.products?.name || 'outfit'
+    notified = await notifyPhone(before.profiles.phone, {
+      text: `Hello ${name}, your ${piece} is now at the "${patch.stage}" stage. Ella’s Couture`,
+      template: process.env.WHATSAPP_STAGE_TEMPLATE, params: [name, piece, patch.stage],
+    })
+  }
+  res.json({ ...updated, notified })
 }))
 // Confirm: deduct materials atomically. If none are given, a product's bill of materials is used.
 r.post('/orders/:id/confirm', wrap(async (req, res) => {
@@ -192,6 +203,7 @@ r.get('/finance/summary', wrap(async (req, res) => {
     if (inc) d.income += a; else d.expenses += a
   }
   out.net = out.income - out.expenses
+  if (process.env.VAT_ENABLED === 'true') { const rate = Number(process.env.VAT_RATE_PERCENT || 7.5); out.vatRate = rate; out.vatIncluded = Math.round((out.income * rate) / (100 + rate)) }
   out.categories = Object.entries(cats).map(([k, total]) => { const [type, category] = k.split('|'); return { type, category, total } }).sort((a, b) => b.total - a.total)
   out.daily = Object.values(daily).sort((a, b) => a.date.localeCompare(b.date))
   res.json(out)
@@ -214,7 +226,75 @@ r.patch('/bookings/:id', wrap(async (req, res) => {
   res.json(must(await db.from('bookings').update({ status }).eq('id', req.params.id).select().single()))
 }))
 r.get('/contact-messages', wrap(async (_req, res) => { res.json(must(await db.from('contact_messages').select('*').order('created_at', { ascending: false }).limit(200))) }))
-r.get('/clients', wrap(async (_req, res) => { res.json(must(await db.from('profiles').select('id,full_name,phone,role').order('full_name'))) }))
+
+// ---- Clients (full CRM)
+r.get('/clients', wrap(async (_req, res) => {
+  const { data: profiles, error } = await db.from('profiles').select('*').order('full_name')
+  if (error) return bad(res, error.message)
+  const { data: authData } = await db.auth.admin.listUsers().catch(() => ({ data: { users: [] } }))
+  const emailMap = new Map((authData?.users || []).map((u) => [u.id, u.email]))
+  const enriched = (profiles || []).map((p) => ({
+    ...p,
+    email: p.email || emailMap.get(p.id) || '',
+  }))
+  res.json(enriched)
+}))
+
+r.get('/clients/:id', wrap(async (req, res) => {
+  const id = req.params.id
+  const [profileRes, ordersRes, measurementsRes, fittingsRes] = await Promise.all([
+    db.from('profiles').select('*').eq('id', id).maybeSingle(),
+    db.from('orders').select('*, products(name), fitting_media(*)').eq('client_id', id).order('created_at', { ascending: false }),
+    db.from('measurement_profiles').select('*').eq('client_id', id).order('created_at', { ascending: false }),
+    db.from('bookings').select('*').eq('user_id', id).order('date', { ascending: false }),
+  ])
+  let userEmail = profileRes.data?.email || ''
+  if (!userEmail) {
+    const { data: u } = await db.auth.admin.getUserById(id).catch(() => ({ data: null }))
+    if (u?.user?.email) userEmail = u.user.email
+  }
+  const orderIds = (ordersRes.data || []).map((o) => o.id)
+  let mediaRows = []
+  if (orderIds.length) {
+    const mRes = await db.from('fitting_media').select('*').in('order_id', orderIds).order('created_at', { ascending: false })
+    mediaRows = mRes.data || []
+  }
+  res.json({
+    ...(profileRes.data || {}),
+    email: userEmail,
+    orders: ordersRes.data || [],
+    measurements: measurementsRes.data || [],
+    fittings: fittingsRes.data || [],
+    media: mediaRows,
+  })
+}))
+
+r.patch('/clients/:id', wrap(async (req, res) => {
+  const patch = pick(req.body, ['full_name', 'phone', 'notes'])
+  res.json(must(await db.from('profiles').update(patch).eq('id', req.params.id).select().single()))
+}))
+
+r.delete('/clients/:id', wrap(async (req, res) => {
+  // Soft-delete: clear PII but keep order records intact
+  must(await db.from('profiles').update({ full_name: 'Deleted client', phone: null, notes: null }).eq('id', req.params.id))
+  res.json({ ok: true })
+}))
+
+r.post('/clients/:id/measurements', wrap(async (req, res) => {
+  const { name, values } = req.body || {}
+  if (!name) return bad(res, 'Provide a profile name')
+  res.status(201).json(must(await db.from('measurement_profiles').insert({ client_id: req.params.id, name, values: values || {} }).select().single()))
+}))
+
+r.patch('/measurements/:id', wrap(async (req, res) => {
+  const { name, values } = req.body || {}
+  res.json(must(await db.from('measurement_profiles').update({ name, values }).eq('id', req.params.id).select().single()))
+}))
+
+r.delete('/measurements/:id', wrap(async (req, res) => {
+  must(await db.from('measurement_profiles').delete().eq('id', req.params.id))
+  res.json({ ok: true })
+}))
 
 // ---- SMS / WhatsApp
 r.get('/messages', wrap(async (_req, res) => { res.json(must(await db.from('message_log').select('*').order('created_at', { ascending: false }).limit(50))) }))

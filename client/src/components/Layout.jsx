@@ -6,7 +6,24 @@ import Preloader from './Preloader'
 import SmoothScroll from './SmoothScroll'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
+import { useTheme } from '../context/ThemeContext'
 import { EASE } from '../lib/constants'
+
+function ThemeToggle({ className = '' }) {
+  const { theme, toggle } = useTheme()
+  return (
+    <button
+      onClick={toggle}
+      aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+      className={className}
+      style={{ background: 'none', border: 0, cursor: 'pointer', padding: '10px 0', color: 'inherit' }}
+    >
+      {theme === 'dark' ? '☀︎' : '☽'}
+    </button>
+  )
+}
+export { ThemeToggle }
 
 const LINKS = [['Shop', '/shop'], ['Custom Order', '/custom-order'], ['Gift Cards', '/gift-cards'], ['Gallery', '/gallery'], ['About', '/about'], ['Book a Consultation', '/booking'], ['Contact', '/contact']]
 
@@ -55,10 +72,11 @@ export default function Layout() {
 
       <header className="nav">
         <Link to="/" className="brand">Ella’s</Link>
-        <div className="row" style={{ gap: 28 }}>
+        <div className="row" style={{ gap: 20 }}>
           <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
             {currencies.map((c) => <option key={c}>{c}</option>)}
           </select>
+          <ThemeToggle />
           <button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Close' : 'Menu'}</button>
         </div>
       </header>

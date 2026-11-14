@@ -8,7 +8,8 @@ export default function Receipt() {
   const { reference } = useParams()
   const [p, setP] = useState(null)
   const [err, setErr] = useState('')
-  useEffect(() => { api(`/payments/receipt/${reference}`).then(setP).catch((e) => setErr(e.message)) }, [reference])
+  const [cfg, setCfg] = useState(null)
+  useEffect(() => { api(`/payments/receipt/${reference}`).then(setP).catch((e) => setErr(e.message)); api('/config').then(setCfg).catch(() => {}) }, [reference])
 
   const what = p?.kind === 'gift_card' ? `Gift card ${p.gift_cards?.code || ''}` : (p?.orders?.products?.name || (p?.orders?.type === 'custom' ? 'Custom order' : 'Order'))
   return (
@@ -19,7 +20,7 @@ export default function Receipt() {
         {p && (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-              <div><div style={{ font: "italic 400 32px 'Bodoni Moda', serif" }}>Ella’s Couture</div><div>...simply adorable</div></div>
+              <div><div style={{ font: "italic 400 32px 'Bodoni Moda', serif" }}>{cfg?.business?.name || 'Ella’s Couture'}</div><div>...simply adorable</div>{cfg?.business?.address && <div style={{ color: '#555' }}>{cfg.business.address}</div>}{cfg?.business?.taxId && <div style={{ color: '#555' }}>Tax ID: {cfg.business.taxId}</div>}</div>
               <div style={{ textAlign: 'right' }}><b>RECEIPT</b><br />{p.reference}<br />{new Date(p.paid_at).toLocaleDateString()}</div>
             </div>
             <hr style={{ margin: '28px 0', border: 0, borderTop: '1px solid #ddd' }} />
@@ -28,8 +29,10 @@ export default function Receipt() {
               <thead><tr><th style={{ textAlign: 'left', padding: '8px 0', borderBottom: '1px solid #ddd' }}>Description</th><th style={{ textAlign: 'right', padding: '8px 0', borderBottom: '1px solid #ddd' }}>Amount</th></tr></thead>
               <tbody><tr><td style={{ padding: '12px 0' }}>{what}</td><td style={{ textAlign: 'right' }}>{naira(p.amount_ngn)}</td></tr></tbody>
             </table>
+            {cfg?.vatEnabled && (() => { const vat = Math.round((Number(p.amount_ngn) * cfg.vatRate) / (100 + cfg.vatRate)); return (
+              <div style={{ textAlign: 'right', color: '#444' }}>Subtotal {naira(Number(p.amount_ngn) - vat)}<br />VAT ({cfg.vatRate}%, included) {naira(vat)}</div>) })()}
             <p style={{ textAlign: 'right', fontSize: 18 }}><b>Total paid: {naira(p.amount_ngn)}</b></p>
-            <p style={{ color: '#666', fontSize: 12 }}>Paid by card or bank via Paystack. [Add business name, address and tax number as required]</p>
+            <p style={{ color: '#666', fontSize: 12 }}>{String(p.reference).startsWith('GC-') ? 'Paid with a gift card.' : 'Paid by card or bank via Paystack.'} Thank you for choosing {cfg?.business?.name || 'Ella’s Couture'}.</p>
           </>
         )}
         <div className="noprint" style={{ marginTop: 32, display: 'flex', gap: 12 }}>

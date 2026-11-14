@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import Split from '../components/Split'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useTheme } from '../context/ThemeContext'
 
 export function GoogleIcon() {
   return (
@@ -18,6 +18,7 @@ export default function Login() {
   const nav = useNavigate()
   const loc = useLocation()
   const { user, isAdmin, loading, login, signup, signInWithGoogle } = useAuth()
+  const { theme, toggle } = useTheme()
   const from = loc.state?.from
   const [mode, setMode] = useState('in')
   const [name, setName] = useState('')
@@ -26,8 +27,8 @@ export default function Login() {
   const [err, setErr] = useState('')
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showPw, setShowPw] = useState(false)
 
-  // Once signed in (and the profile is loaded), go where they were headed.
   useEffect(() => {
     if (!loading && user) nav(from || (isAdmin ? '/admin' : '/dashboard'), { replace: true })
   }, [user, loading, isAdmin])
@@ -39,6 +40,7 @@ export default function Login() {
         await login(email, password)
       } else {
         await signup({ full_name: name, email, password })
+        setInfo('Account created! Check your email to confirm, then sign in.')
       }
     } catch (x) {
       setErr(x.message || 'Authentication failed')
@@ -46,23 +48,112 @@ export default function Login() {
     setBusy(false)
   }
 
+  const switchMode = () => { setMode(mode === 'in' ? 'up' : 'in'); setErr(''); setInfo('') }
+
   return (
-    <section className="sec top">
-      <form className="wrap" onSubmit={submit} style={{ maxWidth: 520, display: 'grid', gap: 28 }}>
-        <p className="kicker">{mode === 'in' ? 'Welcome back' : 'Create account'}</p>
-        <Split as="h1" className="h2" text={mode === 'in' ? 'Sign *in*' : 'Join *Ella’s*'} key={mode} />
-        <button type="button" className="g-btn" onClick={() => signInWithGoogle(from)}><GoogleIcon /> Continue with Google</button>
-        <div className="or">or</div>
-        {mode === 'up' && <label className="field"><span>Full name</span><input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" /></label>}
-        <label className="field"><span>Email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></label>
-        <label className="field"><span>Password {mode === 'up' && '(6+ characters)'}</span><input type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete={mode === 'in' ? 'current-password' : 'new-password'} /></label>
-        {err && <p className="err">{err}</p>}
-        {info && <p>{info}</p>}
-        <div className="row">
-          <button className="btn solid" disabled={busy}>{busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}</button>
-          <button type="button" className="btn" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setErr(''); setInfo('') }}>{mode === 'in' ? 'Create an account' : 'I have an account'}</button>
+    <div className="auth-wrap">
+      {/* Theme toggle */}
+      <button
+        onClick={toggle}
+        aria-label="Toggle theme"
+        style={{ position: 'fixed', top: 24, right: 24, background: 'none', border: '1px solid var(--line2)', borderRadius: 999, padding: '8px 16px', color: 'inherit', cursor: 'pointer', fontSize: 13, letterSpacing: '.1em' }}
+      >
+        {theme === 'dark' ? '☀︎ Light' : '☽ Dark'}
+      </button>
+
+      <div className="auth-card">
+        {/* Logo */}
+        <div style={{ textAlign: 'center' }}>
+          <img src="/logo.png" alt="Ella's Couture" className="auth-logo" style={{ margin: '0 auto', height: 80 }} />
         </div>
-      </form>
-    </section>
+
+        {/* Panel */}
+        <div className="auth-panel">
+          {/* Header */}
+          <div>
+            <p className="kicker" style={{ marginBottom: 8 }}>{mode === 'in' ? 'Welcome back' : 'Create account'}</p>
+            <h1 className="auth-title">
+              {mode === 'in' ? 'Sign in' : 'Join '}
+              {mode === 'up' && <span style={{ fontStyle: 'italic', color: 'var(--gold)' }}>Ella's</span>}
+            </h1>
+            <p className="auth-sub">{mode === 'in' ? 'Access your orders, fittings & more' : 'Start your bespoke journey'}</p>
+          </div>
+
+          {/* Google */}
+          <button type="button" className="g-btn" onClick={() => signInWithGoogle(from)}>
+            <GoogleIcon /> Continue with Google
+          </button>
+
+          <div className="or">or</div>
+
+          <form onSubmit={submit} style={{ display: 'grid', gap: 20 }}>
+            {mode === 'up' && (
+              <label className="field">
+                <span>Full name</span>
+                <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" placeholder="Your full name" />
+              </label>
+            )}
+            <label className="field">
+              <span>Email address</span>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" />
+            </label>
+            <label className="field">
+              <span>Password{mode === 'up' && ' (6+ characters)'}</span>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type={showPw ? 'text' : 'password'}
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+                  placeholder={mode === 'in' ? 'Your password' : 'Choose a password'}
+                  style={{ paddingRight: 56 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw(!showPw)}
+                  style={{ position: 'absolute', right: 0, bottom: 12, background: 'none', border: 0, color: 'inherit', opacity: .5, cursor: 'pointer', fontSize: 12, letterSpacing: '.1em' }}
+                >
+                  {showPw ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </label>
+
+            {mode === 'in' && (
+              <div style={{ marginTop: -8 }}>
+                <Link to="/forgot-password" style={{ fontSize: 13, opacity: .6, textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                  Forgot password?
+                </Link>
+              </div>
+            )}
+
+            {err && <p className="err">{err}</p>}
+            {info && <p className="ok">{info}</p>}
+
+            <button className="btn solid" disabled={busy} style={{ width: '100%', marginTop: 4 }}>
+              {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}
+            </button>
+          </form>
+        </div>
+
+        {/* Switch mode */}
+        <p style={{ textAlign: 'center', fontSize: 14, opacity: .7 }}>
+          {mode === 'in' ? "Don't have an account?" : 'Already have an account?'}
+          {' '}
+          <button
+            type="button"
+            onClick={switchMode}
+            style={{ background: 'none', border: 0, color: 'var(--gold)', cursor: 'pointer', fontSize: 'inherit', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: 3 }}
+          >
+            {mode === 'in' ? 'Sign up' : 'Sign in'}
+          </button>
+        </p>
+
+        <p style={{ textAlign: 'center', fontSize: 13, opacity: .5 }}>
+          <Link to="/">← Back to Ella's Couture</Link>
+        </p>
+      </div>
+    </div>
   )
 }

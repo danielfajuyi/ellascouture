@@ -1,25 +1,36 @@
 const BASE = import.meta.env.VITE_API_URL || ''
+const TOKEN_KEY = 'ellas_token'
+const REFRESH_KEY = 'ellas_refresh'
 
-export function getToken() {
-  try {
-    return localStorage.getItem('ellas_token') || ''
-  } catch {
-    return ''
-  }
+const read = (k) => { try { return localStorage.getItem(k) || '' } catch { return '' } }
+const write = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k) } catch {} }
+
+export const getToken = () => read(TOKEN_KEY)
+export const setToken = (token) => write(TOKEN_KEY, token)
+// Store both tokens (the refresh token keeps people signed in after the first hour).
+export function setSession(token, refresh) {
+  write(TOKEN_KEY, token)
+  if (refresh) write(REFRESH_KEY, refresh)
+  if (!token) write(REFRESH_KEY, '')
 }
 
-export function setToken(token) {
-  try {
-    if (token) localStorage.setItem('ellas_token', token)
-    else localStorage.removeItem('ellas_token')
-  } catch {}
+let refreshing = null
+function refreshSession() {
+  const rt = read(REFRESH_KEY)
+  if (!rt) return Promise.resolve(false)
+  refreshing ||= fetch(`${BASE}/api/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: rt }) })
+    .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok || !j.token) return false; setSession(j.token, j.refresh_token); return true })
+    .catch(() => false)
+    .finally(() => { refreshing = null })
+  return refreshing
 }
 
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body } = {}, retry = true) {
   const headers = { 'Content-Type': 'application/json' }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(`${BASE}/api${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined })
+  if (res.status === 401 && retry && token && (await refreshSession())) return api(path, { method, body }, false)
   const json = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(json.error || 'Something went wrong')
   return json

@@ -1,0 +1,42 @@
+import express from 'express'
+import cors from 'cors'
+import helmet from 'helmet'
+import publicRoutes from './routes/public.js'
+import configRoutes from './routes/config.js'
+import authRoutes from './routes/auth.js'
+import meRoutes from './routes/me.js'
+import paymentRoutes, { webhook } from './routes/payments.js'
+import adminAuthRoutes from './routes/adminAuth.js'
+import adminRoutes from './routes/admin.js'
+import cronRoutes from './routes/cron.js'
+
+// The Express app, shared by the local server (index.js) and Vercel (api/index.js at the project root).
+const app = express()
+app.set('trust proxy', 1) // behind Vercel's proxy
+app.use(helmet())
+app.use(cors({ origin: process.env.CLIENT_URL?.split(',').map((s) => s.trim()) || true }))
+
+// Vercel may read JSON bodies before Express does. If so, tell body-parser not to read them again.
+app.use((req, _res, next) => { if (req.body !== undefined) req._body = true; next() })
+
+// Paystack webhook: raw body (when available) so the signature can be checked. Must come before express.json()
+app.post('/api/payments/webhook', express.raw({ type: '*/*' }), webhook)
+app.use(express.json({ limit: '1mb' }))
+
+app.get('/api/health', (_req, res) => res.json({ ok: true, paystack: Boolean(process.env.PAYSTACK_SECRET_KEY) }))
+app.use('/api', publicRoutes)
+app.use('/api', configRoutes)
+app.use('/api/auth', authRoutes)
+app.use('/api', meRoutes)
+app.use('/api', paymentRoutes)
+app.use('/api/admin-auth', adminAuthRoutes)
+app.use('/api/admin', adminRoutes)
+app.use('/api/cron', cronRoutes)
+
+app.use((_req, res) => res.status(404).json({ error: 'Not found' }))
+app.use((err, _req, res, _next) => {
+  if (!err.status || err.status >= 500) console.error(err)
+  res.status(err.status || 500).json({ error: err.status ? err.message : 'Server error' })
+})
+
+export default app

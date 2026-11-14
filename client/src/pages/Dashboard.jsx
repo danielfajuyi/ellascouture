@@ -6,8 +6,24 @@ import Pipeline from '../components/Pipeline'
 import Reveal from '../components/Reveal'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
+import { useTheme } from '../context/ThemeContext'
 import { MEASURE_FIELDS } from '../lib/constants'
 import { naira } from '../lib/format'
+
+function GiftApply({ order, onDone }) {
+  const [code, setCode] = useState(''); const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
+  async function apply() {
+    setErr(''); setMsg('')
+    try { const r = await api('/gift-cards/redeem', { method: 'POST', body: { code, order_id: order.id } }); setMsg(`${naira(r.applied_ngn)} applied from your gift card.`); setCode(''); onDone() } catch (e) { setErr(e.message) }
+  }
+  return (
+    <div className="row" style={{ marginTop: 20, gap: 12, alignItems: 'flex-end' }}>
+      <label className="field" style={{ maxWidth: 280 }}><span>Gift card code</span><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ELLA-XXXXXX-XXXXXX" /></label>
+      <button className="btn" disabled={!code.trim()} onClick={apply}>Apply</button>
+      {msg && <span style={{ color: '#8fc9a0' }}>{msg}</span>}{err && <span className="err">{err}</span>}
+    </div>
+  )
+}
 
 function Orders() {
   const [orders, setOrders] = useState(null)
@@ -43,6 +59,7 @@ function Orders() {
                     <div className="kv"><span>Total</span><span>{naira(total)}</span></div>
                     <div className="kv"><span>Paid</span><span>{naira(paid)}</span></div>
                     {due > 0 && <div className="row" style={{ marginTop: 20 }}><button className="btn solid" onClick={() => pay(o)}>Pay {naira(due)}</button><span className="muted" style={{ fontSize: 13 }}>Secure payment by Paystack (charged in NGN)</span></div>}
+                    {due > 0 && <GiftApply order={o} onDone={() => api('/orders').then(setOrders)} />}
                   </>
                 ) : <p className="muted">We’ll send you a quote once we’ve reviewed your request.</p>}
               </div>

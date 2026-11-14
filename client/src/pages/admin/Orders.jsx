@@ -17,12 +17,13 @@ function Detail({ order, mats, reload }) {
   const sync = () => ({ stage: order.stage, status: order.status, assigned_to: order.assigned_to || '', due_date: order.due_date || '', total_ngn: order.total_ngn || '' })
   const [f, setF] = useState(sync)
   useEffect(() => setF(sync()), [order.stage, order.status, order.total_ngn, order.assigned_to, order.due_date])
+  const [notify, setNotify] = useState(false)
   const [rows, setRows] = useState([{ material_id: '', qty: '' }])
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
-  const run = async (fn, ok) => { setErr(''); setMsg(''); setBusy(true); try { await fn(); setMsg(ok); await reload() } catch (e) { setErr(e.message) } setBusy(false) }
+  const run = async (fn, ok) => { setErr(''); setMsg(''); setBusy(true); try { await fn(); if (ok) setMsg(ok); await reload() } catch (e) { setErr(e.message) } setBusy(false) }
 
-  const save = () => run(() => api(`/admin/orders/${order.id}`, { method: 'PATCH', body: { ...f, total_ngn: f.total_ngn === '' ? null : Number(f.total_ngn), due_date: f.due_date || null } }), 'Saved.')
+  const save = () => run(() => api(`/admin/orders/${order.id}`, { method: 'PATCH', body: { ...f, notify, total_ngn: f.total_ngn === '' ? null : Number(f.total_ngn), due_date: f.due_date || null } }).then((o) => { if (notify && o.notified) setMsg(o.notified.status === 'sent' ? 'Saved. Client notified.' : `Saved. Not notified: ${o.notified.error || o.notified.skipped}`) }), '')
   const confirm = () => run(() => api(`/admin/orders/${order.id}/confirm`, { method: 'POST', body: { materials: rows.filter((r) => r.material_id && Number(r.qty) > 0).map((r) => ({ material_id: r.material_id, qty: Number(r.qty) })) } }), 'Order confirmed and materials deducted.')
   const upload = (e) => run(async () => { for (const file of e.target.files) { const m = await uploadMedia(file); await api(`/admin/orders/${order.id}/media`, { method: 'POST', body: m }) } }, 'Uploaded to the client’s media vault.')
   const delMedia = (id) => run(() => api(`/admin/media/${id}`, { method: 'DELETE' }), 'Removed.')
@@ -44,7 +45,7 @@ function Detail({ order, mats, reload }) {
         <Fld label="Due date"><input type="date" value={f.due_date} onChange={set('due_date')} /></Fld>
       </div>
       <p className="muted" style={{ fontSize: 13 }}>Setting a price on a new request sends it to “quoted”, and the client can then pay from their dashboard.</p>
-      <div><button className="btn solid" disabled={busy} onClick={save}>Save changes</button></div>
+      <div className="row" style={{ gap: 24 }}><button className="btn solid" disabled={busy} onClick={save}>Save changes</button><label className="row" style={{ gap: 10, fontSize: 14 }}><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Tell the client about a stage change (SMS/WhatsApp)</label></div>
 
       <div className="panel">
         <p className="kicker" style={{ marginBottom: 12 }}>Materials (deducted from inventory on confirm)</p>
