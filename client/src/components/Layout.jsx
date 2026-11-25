@@ -6,6 +6,8 @@ import Preloader from './Preloader'
 import SmoothScroll from './SmoothScroll'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
+import { useConfig } from '../context/ConfigContext'
+import Icon from './ui/Icon'
 import { useTheme } from '../context/ThemeContext'
 import { EASE } from '../lib/constants'
 
@@ -28,18 +30,20 @@ export { ThemeToggle }
 const LINKS = [['Shop', '/shop'], ['Custom Order', '/custom-order'], ['Gift Cards', '/gift-cards'], ['Gallery', '/gallery'], ['About', '/about'], ['Book a Consultation', '/booking'], ['Contact', '/contact']]
 
 function Footer() {
+  const { business: b } = useConfig()
+  const wa = String(b.whatsapp || '').replace(/\D/g, '')
   return (
     <footer className="foot">
       <div className="wrap">
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))' }}>
-          <div><img src="/logo.png" alt="Ella’s Couture" className="foot-logo" /><p className="muted" style={{ marginTop: 16 }}>[Studio address, Abuja]</p></div>
+          <div><img src={b.logo || '/logo.png'} alt="Ella’s Couture" className="foot-logo" /><p className="muted" style={{ marginTop: 16, maxWidth: 260 }}>{b.address || 'Abuja, Nigeria'}</p>{b.hours && <p className="muted" style={{ marginTop: 8, fontSize: 13 }}>{b.hours}</p>}</div>
           <div className="fcol"><span className="kicker">Explore</span><Link to="/shop">Shop</Link><Link to="/custom-order">Custom Order</Link><Link to="/gift-cards">Gift Cards</Link><Link to="/gallery">Gallery</Link></div>
-          <div className="fcol"><span className="kicker">Studio</span><Link to="/about">About</Link><Link to="/booking">Book a consultation</Link><Link to="/contact">Contact</Link><Link to="/dashboard">Client dashboard</Link></div>
-          <div className="fcol"><span className="kicker">Talk to us</span>{/* TODO: studio WhatsApp number */}<a href="https://wa.me/234XXXXXXXXXX">WhatsApp</a></div>
+          <div className="fcol"><span className="kicker">Studio</span><Link to="/about">About</Link><Link to="/booking">Book a consultation</Link><Link to="/contact">Contact</Link><Link to="/dashboard">My Atelier</Link></div>
+          <div className="fcol"><span className="kicker">Talk to us</span>{wa && <a href={`https://wa.me/${wa}`}>WhatsApp</a>}{b.phone && <a href={`tel:${b.phone}`}>{b.phone}</a>}{b.email && <a href={`mailto:${b.email}`}>{b.email}</a>}{b.instagram && <a href={`https://instagram.com/${String(b.instagram).replace('@', '')}`}>Instagram</a>}</div>
         </div>
         <p className="foot-word" aria-hidden="true">Ella’s Couture</p>
         <div className="row" style={{ justifyContent: 'space-between', opacity: 0.5, fontSize: 12, padding: '24px 0 32px' }}>
-          <span>© {new Date().getFullYear()} Ella’s Couture</span><span>...simply adorable</span>
+          <span>© {new Date().getFullYear()} {b.name || 'Ella’s Couture'}</span><span>{b.tagline || '...simply adorable'}</span>
         </div>
       </div>
     </footer>
@@ -50,16 +54,20 @@ export default function Layout() {
   const { pathname } = useLocation()
   const outlet = useOutlet()
   const { user, isAdmin } = useAuth()
+  const { theme, toggle: toggleTheme } = useTheme()
+  const { site, business } = useConfig()
   const { currency, setCurrency, currencies } = useCurrency()
   const [open, setOpen] = useState(false)
+  const bare = ['/login', '/forgot-password', '/reset-password'].includes(pathname) // auth screens have their own full-bleed layout
   const [ready, setReady] = useState(() => sessionStorage.getItem('ellas-pre') === '1')
   const { scrollYProgress } = useScroll()
   const sx = useSpring(scrollYProgress, { stiffness: 120, damping: 30 })
 
+  useEffect(() => { document.body.classList.add('is-site'); return () => document.body.classList.remove('is-site') }, [])
   useEffect(() => setOpen(false), [pathname])
   useEffect(() => { document.body.style.overflow = open ? 'hidden' : '' }, [open])
 
-  const links = [...LINKS, ...(isAdmin ? [['Admin', '/admin']] : []), [user ? 'Account' : 'Sign in', user ? '/dashboard' : '/login']]
+  const links = [...LINKS, ...(isAdmin ? [['Studio admin', '/admin']] : []), [user ? 'My Atelier' : 'Sign in', user ? '/dashboard' : '/login']]
 
   return (
     <>
@@ -70,19 +78,24 @@ export default function Layout() {
       </AnimatePresence>
       <motion.i className="progress" style={{ scaleX: sx }} />
 
-      <header className="nav">
-        <Link to="/" className="brand">Ella’s</Link>
-        <div className="row" style={{ gap: 20 }}>
-          <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
-            {currencies.map((c) => <option key={c}>{c}</option>)}
-          </select>
-          <ThemeToggle />
-          <button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Close' : 'Menu'}</button>
+      {!bare && site.announcement && <div className="announce">{site.announcement}</div>}
+      {!bare && <header className="nav">
+        <div className="nav-in">
+          <Link to="/" className="brand">Ella’s<i /></Link>
+          <nav className="nav-links" aria-label="Primary">
+            {[['Shop', '/shop'], ['Custom', '/custom-order'], ['Gallery', '/gallery'], ['About', '/about'], ['Contact', '/contact']].map(([t, to]) => <Link key={to} to={to} className={pathname.startsWith(to) ? 'on' : ''}>{t}</Link>)}
+          </nav>
+          <div className="row" style={{ gap: 8 }}>
+            <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="hide-m">{currencies.map((c) => <option key={c}>{c}</option>)}</select>
+            <button className="icon-btn" onClick={toggleTheme} aria-label="Toggle theme"><Icon n={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
+            <Link to={user ? (isAdmin ? '/admin' : '/dashboard') : '/login'} className="pillbtn hide-m">{user ? (isAdmin ? 'Studio' : 'My Atelier') : 'Sign in'}</Link>
+            <button className="icon-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu"><Icon n={open ? 'x' : 'list'} size={18} /></button>
+          </div>
         </div>
-      </header>
+      </header>}
 
       <AnimatePresence>
-        {open && (
+        {open && !bare && (
           <motion.nav className="menu" initial={{ clipPath: 'inset(0 0 100% 0)' }} animate={{ clipPath: 'inset(0 0 0% 0)' }} exit={{ clipPath: 'inset(0 0 100% 0)' }} transition={{ duration: 0.8, ease: [0.76, 0, 0.24, 1] }}>
             <div className="menu-links">
               {links.map(([t, to], i) => (
@@ -104,7 +117,8 @@ export default function Layout() {
               {outlet}
             </motion.main>
           </AnimatePresence>
-          <Footer />
+          {!bare && <Footer />}
+          {!bare && business.whatsapp && <a className="wa-float" href={`https://wa.me/${String(business.whatsapp).replace(/\D/g, '')}`} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><Icon n="whatsapp" /><span>Chat with us</span></a>}
         </>
       )}
     </>

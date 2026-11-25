@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit'
 import { db } from '../lib/db.js'
 import { wrap, must, bad } from '../lib/util.js'
 import { optionalAuth } from '../middleware/auth.js'
+import { buildInvoice } from '../lib/invoice.js'
 
 const r = Router()
 const limiter = rateLimit({ windowMs: 60_000, limit: 20 })
@@ -49,6 +50,15 @@ r.post('/gift-cards/check', limiter, wrap(async (req, res) => {
   const code = String(req.body?.code || '').trim().toUpperCase()
   const g = must(await db.from('gift_cards').select('balance_ngn,status').eq('code', code).eq('status', 'active').maybeSingle())
   return g ? res.json({ balance_ngn: g.balance_ngn }) : bad(res, 'Code not found or not active yet', 404)
+}))
+
+// Shared invoice link (no sign-in). The token is long and random, so only people given the link can open it.
+r.get('/invoice/:token', limiter, wrap(async (req, res) => {
+  const t = String(req.params.token || '')
+  if (!/^[a-f0-9]{24,64}$/.test(t)) return bad(res, 'Invoice not found', 404)
+  const o = must(await db.from('orders').select('*, profiles(full_name, phone), products(name)').eq('share_token', t).maybeSingle())
+  if (!o || !(Number(o.total_ngn) > 0)) return bad(res, 'Invoice not found', 404)
+  res.json(await buildInvoice(o))
 }))
 
 export default r

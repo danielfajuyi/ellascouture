@@ -2,18 +2,23 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import Split from '../components/Split'
 import Media from '../components/Media'
+import { useConfig } from '../context/ConfigContext'
 
 // Replace `src: null` with Cloudinary URLs (or load these from your database).
-const CATS = ['All', 'Runway', 'Bridal couture', 'Behind the scenes']
+const RATIOS = ['3/4', '4/5', '1/1', '3/5']
 const ITEMS = [
   ['Runway', '3/4'], ['Bridal couture', '4/5'], ['Behind the scenes', '1/1'], ['Runway', '3/5'], ['Bridal couture', '3/4'],
   ['Behind the scenes', '4/5'], ['Runway', '1/1'], ['Bridal couture', '3/5'], ['Behind the scenes', '3/4'],
 ].map(([cat, ratio], i) => ({ id: i, cat, ratio, src: null }))
 
 export default function Gallery() {
+  const { site } = useConfig()
+  const real = (site.gallery || []).map((g, i) => ({ id: `r${i}`, cat: g.cat, ratio: RATIOS[i % 4], src: g.src }))
+  const items = real.length ? real : ITEMS
+  const CATS = ['All', ...new Set(items.map((i) => i.cat))]
   const [cat, setCat] = useState('All')
   const [open, setOpen] = useState(null)
-  const shown = ITEMS.filter((i) => cat === 'All' || i.cat === cat)
+  const shown = items.filter((i) => cat === 'All' || i.cat === cat)
   return (
     <section className="sec top">
       <div className="wrap">

@@ -4,6 +4,8 @@ import { wrap, must, bad, pick } from '../lib/util.js'
 import { requireAdmin } from '../middleware/auth.js'
 import { sendSms, sendWhatsApp, normalizePhone } from '../lib/messaging.js'
 import { notifyPhone } from '../lib/notify.js'
+import { addEvent, tell } from '../lib/inbox.js'
+import { orderCode, cleanItems } from '../lib/invoice.js'
 
 const r = Router()
 r.use(requireAdmin)
@@ -41,26 +43,43 @@ r.get('/stats', wrap(async (_req, res) => {
 
 // ---- Orders
 r.get('/orders', wrap(async (_req, res) => {
-  const withMedia = await db.from('orders').select('*, profiles(full_name, phone), products(name), fitting_media(*)').order('created_at', { ascending: false })
+  const withMedia = await db.from('orders').select('*, profiles(full_name, phone, email), products(name), fitting_media(*)').order('created_at', { ascending: false })
   if (!withMedia.error) return res.json(withMedia.data || [])
-  const fallback = await db.from('orders').select('*, profiles(full_name, phone), products(name)').order('created_at', { ascending: false })
+  const fallback = await db.from('orders').select('*, profiles(full_name, phone, email), products(name)').order('created_at', { ascending: false })
   res.json(must(fallback))
 }))
 r.patch('/orders/:id', wrap(async (req, res) => {
-  const patch = pick(req.body, ['stage', 'status', 'due_date', 'assigned_to', 'total_ngn'])
-  if (patch.due_date === '') patch.due_date = null
-  if (patch.total_ngn !== undefined) patch.total_ngn = Number(patch.total_ngn) > 0 ? Number(patch.total_ngn) : null
-  if (patch.total_ngn && !patch.status) {
-    const cur = must(await db.from('orders').select('status').eq('id', req.params.id).maybeSingle())
-    if (cur?.status === 'requested') patch.status = 'quoted' // pricing a request = sending a quote
+  const patch = pick(req.body, ['stage', 'status', 'due_date', 'assigned_to', 'total_ngn', 'items', 'internal_notes', 'archived', 'priority', 'delivered_on', 'details'])
+  for (const k of ['due_date', 'delivered_on']) if (patch[k] === '') patch[k] = null
+  if (patch.assigned_to === '') patch.assigned_to = null
+  if (patch.items !== undefined) {
+    patch.items = cleanItems(patch.items)
+    const t = patch.items.reduce((s, i) => s + i.qty * i.price, 0)
+    if (t > 0 && patch.total_ngn === undefined) patch.total_ngn = t // line items drive the price unless it is set by hand
   }
-  const before = req.body?.notify ? must(await db.from('orders').select('stage, products(name), profiles(full_name, phone)').eq('id', req.params.id).maybeSingle()) : null
+  if (patch.total_ngn !== undefined) patch.total_ngn = Number(patch.total_ngn) > 0 ? Number(patch.total_ngn) : null
+  const before = must(await db.from('orders').select('stage,status,total_ngn,client_id,order_no,id,products(name),details,profiles(full_name,phone,walk_in)').eq('id', req.params.id).maybeSingle())
+  if (!before) return bad(res, 'Order not found', 404)
+  if (patch.total_ngn && !patch.status && before.status === 'requested') patch.status = 'quoted' // pricing a request = sending a quote
+  if (patch.status === 'completed' && !patch.delivered_on) patch.delivered_on = new Date().toISOString().slice(0, 10)
   const updated = must(await db.from('orders').update(patch).eq('id', req.params.id).select().single())
+  const actor = req.profile?.full_name, piece = before.products?.name || before.details?.silhouette || 'outfit', code = orderCode(before)
+  if (patch.stage && patch.stage !== before.stage) {
+    await addEvent(before.id, { kind: 'stage', title: `Moved to ${patch.stage}`, detail: `From ${before.stage}`, actor })
+    await tell(before.client_id, { title: `${code} · ${patch.stage}`, body: `Your ${piece} has moved to the “${patch.stage}” stage.`, link: '/dashboard/orders', kind: 'stage' })
+  }
+  if (patch.status && patch.status !== before.status) {
+    await addEvent(before.id, { kind: 'status', title: `Status: ${String(patch.status).replace('_', ' ')}`, actor })
+    if (patch.status === 'quoted') await tell(before.client_id, { title: `Your quote is ready · ${code}`, body: `₦${Number(updated.total_ngn || 0).toLocaleString()}. You can pay from your dashboard.`, link: '/dashboard/payments', kind: 'quote' })
+    if (patch.status === 'completed') await tell(before.client_id, { title: `${code} is complete`, body: 'Thank you for choosing Ella’s Couture.', link: '/dashboard/orders', kind: 'stage' })
+  } else if (patch.total_ngn && Number(patch.total_ngn) !== Number(before.total_ngn || 0)) {
+    await addEvent(before.id, { kind: 'quote', title: `Price set to ₦${Number(patch.total_ngn).toLocaleString()}`, actor })
+  }
   let notified = null
-  if (before && patch.stage && patch.stage !== before.stage && before.profiles?.phone) {
-    const name = before.profiles.full_name || 'there', piece = before.products?.name || 'outfit'
+  if (req.body?.notify && patch.stage && patch.stage !== before.stage && before.profiles?.phone) {
+    const name = before.profiles.full_name || 'there'
     notified = await notifyPhone(before.profiles.phone, {
-      text: `Hello ${name}, your ${piece} is now at the "${patch.stage}" stage. Ella’s Couture`,
+      text: `Hello ${name}, your ${piece} is now at the \"${patch.stage}\" stage. Ella’s Couture`,
       template: process.env.WHATSAPP_STAGE_TEMPLATE, params: [name, piece, patch.stage],
     })
   }
@@ -80,7 +99,13 @@ r.post('/orders/:id/confirm', wrap(async (req, res) => {
 r.post('/orders/:id/media', wrap(async (req, res) => {
   const { url, kind, caption } = req.body || {}
   if (!url) return bad(res, 'Missing file')
-  res.status(201).json(must(await db.from('fitting_media').insert({ order_id: req.params.id, url, kind: kind === 'video' ? 'video' : 'image', caption }).select().single()))
+  const row = must(await db.from('fitting_media').insert({ order_id: req.params.id, url, kind: kind === 'video' ? 'video' : 'image', caption }).select().single())
+  const o = await db.from('orders').select('client_id,order_no,id').eq('id', req.params.id).maybeSingle()
+  if (o.data) {
+    await addEvent(o.data.id, { kind: 'media', title: kind === 'video' ? 'New fitting video' : 'New fitting photo', actor: req.profile?.full_name })
+    await tell(o.data.client_id, { title: 'New fitting media', body: `Fresh ${kind === 'video' ? 'video' : 'photos'} for ${orderCode(o.data)} are in your media vault.`, link: '/dashboard/orders', kind: 'media' })
+  }
+  res.status(201).json(row)
 }))
 r.delete('/media/:id', wrap(async (req, res) => { must(await db.from('fitting_media').delete().eq('id', req.params.id)); res.json({ ok: true }) }))
 
@@ -140,16 +165,16 @@ r.get('/materials/:id/movements', wrap(async (req, res) => {
 
 // ---- Tasks (assignment, deadlines, labor cost)
 r.get('/tasks', wrap(async (_req, res) => {
-  res.json(must(await db.from('tasks').select('*, orders(id, details, products(name), profiles(full_name))').order('due_date', { ascending: true, nullsFirst: false })))
+  res.json(must(await db.from('tasks').select('*, orders(id, order_no, details, products(name), profiles(full_name))').order('due_date', { ascending: true, nullsFirst: false })))
 }))
 r.post('/tasks', wrap(async (req, res) => {
-  const row = pick(req.body, ['order_id', 'assignee', 'milestone', 'due_date', 'labor_cost_ngn'])
+  const row = pick(req.body, ['order_id', 'assignee', 'milestone', 'due_date', 'labor_cost_ngn', 'title', 'notes'])
   if (!row.due_date) row.due_date = null
   row.labor_cost_ngn = num(row.labor_cost_ngn)
   res.status(201).json(must(await db.from('tasks').insert(row).select().single()))
 }))
 r.patch('/tasks/:id', wrap(async (req, res) => {
-  const patch = pick(req.body, ['assignee', 'milestone', 'due_date', 'labor_cost_ngn', 'done'])
+  const patch = pick(req.body, ['assignee', 'milestone', 'due_date', 'labor_cost_ngn', 'done', 'title', 'notes'])
   if (patch.due_date === '') patch.due_date = null
   const t = must(await db.from('tasks').update(patch).eq('id', req.params.id).select().single())
   // Finishing a task books its labor cost as an expense (once). Reopening it removes that entry.
@@ -221,9 +246,12 @@ r.post('/gift-cards/:id/void', wrap(async (req, res) => {
 }))
 r.get('/bookings', wrap(async (_req, res) => { res.json(must(await db.from('bookings').select('*').order('date', { ascending: false }).limit(200))) }))
 r.patch('/bookings/:id', wrap(async (req, res) => {
-  const status = req.body?.status
-  if (!['booked', 'confirmed', 'completed', 'cancelled'].includes(status)) return bad(res, 'Invalid status')
-  res.json(must(await db.from('bookings').update({ status }).eq('id', req.params.id).select().single()))
+  const patch = pick(req.body, ['status', 'date', 'slot', 'notes'])
+  if (patch.status && !['booked', 'confirmed', 'completed', 'cancelled'].includes(patch.status)) return bad(res, 'Invalid status')
+  const { data, error } = await db.from('bookings').update(patch).eq('id', req.params.id).select().single()
+  if (error?.code === '23505') return bad(res, 'That time is already booked.', 409)
+  if (error) return bad(res, error.message)
+  res.json(data)
 }))
 r.get('/contact-messages', wrap(async (_req, res) => { res.json(must(await db.from('contact_messages').select('*').order('created_at', { ascending: false }).limit(200))) }))
 
@@ -233,9 +261,19 @@ r.get('/clients', wrap(async (_req, res) => {
   if (error) return bad(res, error.message)
   const { data: authData } = await db.auth.admin.listUsers().catch(() => ({ data: { users: [] } }))
   const emailMap = new Map((authData?.users || []).map((u) => [u.id, u.email]))
-  const enriched = (profiles || []).map((p) => ({
+  const { data: ords } = await db.from('orders').select('client_id,total_ngn,paid_ngn,status,created_at,archived')
+  const agg = {}
+  for (const o of ords || []) {
+    if (o.status === 'cancelled') continue
+    const g = (agg[o.client_id] ||= { orders_count: 0, spent: 0, balance: 0, active: 0, last_order_at: null })
+    g.orders_count++; g.spent += Number(o.paid_ngn || 0); g.balance += Math.max(0, Number(o.total_ngn || 0) - Number(o.paid_ngn || 0))
+    if (!o.archived && o.status !== 'completed') g.active++
+    if (!g.last_order_at || o.created_at > g.last_order_at) g.last_order_at = o.created_at
+  }
+  const enriched = (profiles || []).filter((p) => p.role !== 'admin' || agg[p.id]).map((p) => ({
     ...p,
-    email: p.email || emailMap.get(p.id) || '',
+    email: p.email || (String(emailMap.get(p.id) || '').endsWith('@clients.ellas.local') ? '' : emailMap.get(p.id)) || '',
+    ...(agg[p.id] || { orders_count: 0, spent: 0, balance: 0, active: 0, last_order_at: null }),
   }))
   res.json(enriched)
 }))
@@ -270,7 +308,8 @@ r.get('/clients/:id', wrap(async (req, res) => {
 }))
 
 r.patch('/clients/:id', wrap(async (req, res) => {
-  const patch = pick(req.body, ['full_name', 'phone', 'notes'])
+  const patch = pick(req.body, ['full_name', 'phone', 'notes', 'gender', 'birthday', 'address', 'tags'])
+  if (patch.birthday === '') patch.birthday = null
   res.json(must(await db.from('profiles').update(patch).eq('id', req.params.id).select().single()))
 }))
 
@@ -281,14 +320,14 @@ r.delete('/clients/:id', wrap(async (req, res) => {
 }))
 
 r.post('/clients/:id/measurements', wrap(async (req, res) => {
-  const { name, values } = req.body || {}
+  const { name, values, photos, note } = req.body || {}
   if (!name) return bad(res, 'Provide a profile name')
-  res.status(201).json(must(await db.from('measurement_profiles').insert({ client_id: req.params.id, name, values: values || {} }).select().single()))
+  res.status(201).json(must(await db.from('measurement_profiles').insert({ client_id: req.params.id, name, values: values || {}, photos: photos || [], note: note || null, taken_by: req.profile?.full_name || null }).select().single()))
 }))
 
 r.patch('/measurements/:id', wrap(async (req, res) => {
-  const { name, values } = req.body || {}
-  res.json(must(await db.from('measurement_profiles').update({ name, values }).eq('id', req.params.id).select().single()))
+  const patch = pick(req.body, ['name', 'values', 'photos', 'note'])
+  res.json(must(await db.from('measurement_profiles').update(patch).eq('id', req.params.id).select().single()))
 }))
 
 r.delete('/measurements/:id', wrap(async (req, res) => {

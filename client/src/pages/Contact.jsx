@@ -3,10 +3,13 @@ import Split from '../components/Split'
 import Media from '../components/Media'
 import Magnetic from '../components/Magnetic'
 import { api } from '../lib/api'
+import { useConfig } from '../context/ConfigContext'
 
 const SUBJECTS = ['Custom order enquiry', 'Ready-to-wear', 'Book a consultation', 'Gift cards', 'Something else']
 
 export default function Contact() {
+  const { business: b } = useConfig()
+  const wa = String(b.whatsapp || '').replace(/\D/g, '')
   const [f, setF] = useState({ name: '', email: '', phone: '', subject: SUBJECTS[0], message: '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -27,10 +30,10 @@ export default function Contact() {
           <Split as="h1" className="display" text="Let’s *talk*" />
           <div className="split" style={{ marginTop: 80 }}>
             <div style={{ display: 'grid', gap: 36 }}>
-              {[['Studio', '[Studio address, Abuja]'], ['Phone', '[Phone number]'], ['Email', '[Email address]'], ['Hours', '[Days and hours]']].map(([k, v]) => (
+              {[['Studio', b.address || 'Abuja, Nigeria'], ['Phone', b.phone || 'Coming soon'], ['Email', b.email || 'Coming soon'], ['Hours', b.hours || 'By appointment']].map(([k, v]) => (
                 <div key={k} className="kv" style={{ display: 'block' }}><p className="kicker">{k}</p><p className="h3" style={{ marginTop: 8 }}>{v}</p></div>
               ))}
-              <div className="row"><Magnetic><a className="btn solid" href="https://wa.me/234XXXXXXXXXX">Chat on WhatsApp</a></Magnetic></div>
+              {wa && <div className="row"><Magnetic><a className="btn solid" href={`https://wa.me/${wa}`}>Chat on WhatsApp</a></Magnetic></div>}
             </div>
             {done ? (
               <div className="panel"><p className="h3">Message sent</p><p className="muted" style={{ marginTop: 12 }}>Thank you. We’ll reply as soon as we can.</p></div>

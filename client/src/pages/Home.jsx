@@ -9,6 +9,9 @@ import Magnetic from '../components/Magnetic'
 import Reveal from '../components/Reveal'
 import ProductCard from '../components/ProductCard'
 import { api } from '../lib/api'
+import Icon from '../components/ui/Icon'
+import { useConfig } from '../context/ConfigContext'
+import { STAGES, STAGE_NOTE } from '../lib/constants'
 
 const COLL = [['Bridal Couture', 'Gowns made entirely to measure'], ['Occasion Wear', 'Aso-ebi, galas and evening dresses'], ['Ready-to-Wear', 'In stock and ready to ship']]
 const STEPS = [
@@ -44,6 +47,7 @@ function Collections() {
 }
 
 export default function Home() {
+  const { site, business } = useConfig()
   const [products, setProducts] = useState([])
   useEffect(() => { api('/products').then((d) => setProducts(d.slice(0, 4))).catch(() => {}) }, [])
 
@@ -63,7 +67,9 @@ export default function Home() {
             </motion.div>
           </div>
           <motion.div className="hero-media" initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5, duration: 1.2 }}>
-            <Media ratio="3/4.2" label="Hero photo" />
+            <span className="hero-tape" aria-hidden="true" />
+            <Media ratio="3/4.2" label="Hero photo" src={site.hero_image} alt="Ella’s Couture" />
+            <div className="hero-note"><b>Made to measure</b>Every piece is cut to your body and finished by hand in Abuja.</div>
             <svg className="badge" viewBox="0 0 120 120" aria-hidden="true">
               <defs><path id="circ" d="M60,60 m-44,0 a44,44 0 1,1 88,0 a44,44 0 1,1 -88,0" /></defs>
               <text><textPath href="#circ">Bespoke · Made to measure · Abuja · </textPath></text>
@@ -84,13 +90,12 @@ export default function Home() {
         <div className="wrap">
           <p className="kicker">Custom orders</p>
           <Split as="h2" className="h2" text="From first sketch to *final* fitting" />
-          <div style={{ marginTop: 72 }}>
-            {STEPS.map(([n, t, d], i) => (
-              <Reveal key={n} delay={i * 0.05} y={24}>
-                <div className="proc" style={{ borderColor: 'rgba(11,10,9,.16)' }}>
-                  <span className="n" style={{ color: '#8a6c3f' }}>{n}</span>
-                  <h3 className="h3">{t}</h3>
-                  <p className="muted">{d}</p>
+          <div className="journey" style={{ marginTop: 72, maxWidth: 760 }}>
+            {STAGES.map((s, i) => (
+              <Reveal key={s} delay={i * 0.04} y={24}>
+                <div className="journey-step th done">
+                  <span className="th-btn journey-btn"><Icon n={['msg', 'layers', 'ruler', 'stitch', 'user', 'sparkle', 'bag'][i]} /></span>
+                  <div><span className="n" style={{ font: '700 11px var(--sans)', letterSpacing: '.22em', color: 'var(--gold-active)' }}>{String(i + 1).padStart(2, '0')}</span><h3 className="h3">{s}</h3><p className="muted">{STAGE_NOTE[s]}</p></div>
                 </div>
               </Reveal>
             ))}

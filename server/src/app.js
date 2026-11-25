@@ -8,6 +8,7 @@ import meRoutes from './routes/me.js'
 import paymentRoutes, { webhook } from './routes/payments.js'
 import adminAuthRoutes from './routes/adminAuth.js'
 import adminRoutes from './routes/admin.js'
+import studioRoutes from './routes/studio.js'
 import cronRoutes from './routes/cron.js'
 
 // The Express app, shared by the local server (index.js) and Vercel (api/index.js at the project root).
@@ -30,6 +31,7 @@ app.use('/api/auth', authRoutes)
 app.use('/api', meRoutes)
 app.use('/api', paymentRoutes)
 app.use('/api/admin-auth', adminAuthRoutes)
+app.use('/api/admin', studioRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/cron', cronRoutes)
 

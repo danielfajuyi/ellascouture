@@ -3,19 +3,27 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider } from './context/AuthContext'
+import { ConfigProvider } from './context/ConfigContext'
 import { CurrencyProvider } from './context/CurrencyContext'
 import { ThemeProvider } from './context/ThemeContext'
-import './index.css'
+import { ToastProvider } from './context/ToastContext'
+import './styles/tokens.css'
+import './styles/site.css'
+import './styles/app.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <ThemeProvider>
-        <AuthProvider>
-          <CurrencyProvider>
-            <App />
-          </CurrencyProvider>
-        </AuthProvider>
+        <ConfigProvider>
+          <AuthProvider>
+            <CurrencyProvider>
+              <ToastProvider>
+                <App />
+              </ToastProvider>
+            </CurrencyProvider>
+          </AuthProvider>
+        </ConfigProvider>
       </ThemeProvider>
     </BrowserRouter>
   </React.StrictMode>

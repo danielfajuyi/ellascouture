@@ -17,7 +17,7 @@ export function ThemeProvider({ children }) {
   const toggle = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
 
   return (
-    <ThemeCtx.Provider value={{ theme, toggle, isDark: theme === 'dark' }}>
+    <ThemeCtx.Provider value={{ theme, setTheme, toggle, isDark: theme === "dark" }}>
       {children}
     </ThemeCtx.Provider>
   )

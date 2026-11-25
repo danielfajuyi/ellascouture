@@ -57,7 +57,13 @@ export default function Login() {
   const switchMode = () => { setMode(mode === 'in' ? 'up' : 'in'); setErr(''); setInfo('') }
 
   return (
-    <div className="auth-wrap">
+    <div className="auth-split">
+      <div className="auth-art">
+        <Link to="/"><img src="/logo.png" alt="Ella’s Couture" style={{ height: 54, filter: 'invert(1)', mixBlendMode: 'screen' }} /></Link>
+        <div><div className="ticks" style={{ marginBottom: 28 }} /><h2>Your story, <em>stitched</em> to fit.</h2><p style={{ marginTop: 18, opacity: .7, maxWidth: 420, lineHeight: 1.6 }}>Track every stage of your piece, keep your measurements safe, and pay your way, all in one place.</p></div>
+        <small style={{ opacity: .5, letterSpacing: '.2em', textTransform: 'uppercase', fontSize: 11 }}>Bespoke · Made to measure · Abuja</small>
+      </div>
+      <div className="auth-side">
       {/* Theme toggle */}
       <button
         onClick={toggle}
@@ -159,6 +165,7 @@ export default function Login() {
         <p style={{ textAlign: 'center', fontSize: 13, opacity: .5 }}>
           <Link to="/">← Back to Ella's Couture</Link>
         </p>
+      </div>
       </div>
     </div>
   )

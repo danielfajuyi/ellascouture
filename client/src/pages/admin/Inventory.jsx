@@ -1,109 +1,65 @@
 import { useEffect, useMemo, useState } from 'react'
+import { PayBar, Btn, Card, Chip, Empty, FChips, Field, Loading, Msg, Page, SearchBox, Select, Stat } from '../../components/ui/kit'
+import { Sheet } from '../../components/ui/Sheet'
+import { useToast } from '../../context/ToastContext'
 import { api } from '../../lib/api'
-import { naira, downloadCsv } from '../../lib/format'
-import { Page, Kpi, Badge, Modal, Fld } from '../../components/admin/Ui'
+import { ago, naira } from '../../lib/format'
 
-const REASONS = ['Purchase', 'Used in production', 'Wastage', 'Stock count correction', 'Other']
-
-function MaterialForm({ m, onDone }) {
-  const isNew = !m.id
-  const [f, setF] = useState({ name: m.name || '', category: m.category || '', unit: m.unit || 'yards', stock: '', reorder_level: m.reorder_level ?? '', unit_cost_ngn: m.unit_cost_ngn ?? '', notes: m.notes || '' })
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
-  async function save() {
-    setBusy(true); setErr('')
-    try { isNew ? await api('/admin/materials', { method: 'POST', body: f }) : await api(`/admin/materials/${m.id}`, { method: 'PATCH', body: f }); onDone() } catch (e) { setErr(e.message) }
-    setBusy(false)
-  }
-  return (
-    <div style={{ display: 'grid', gap: 20 }}>
-      <div className="row" style={{ gap: 20 }}>
-        <Fld label="Material"><input value={f.name} onChange={set('name')} placeholder="e.g. French lace, white" /></Fld>
-        <Fld label="Category"><input value={f.category} onChange={set('category')} placeholder="Fabric, Lace, Zippers…" /></Fld>
-        <Fld label="Unit"><input value={f.unit} onChange={set('unit')} placeholder="yards, pcs, packs" /></Fld>
-        {isNew && <Fld label="Opening stock"><input inputMode="decimal" value={f.stock} onChange={set('stock')} /></Fld>}
-        <Fld label="Reorder at"><input inputMode="decimal" value={f.reorder_level} onChange={set('reorder_level')} /></Fld>
-        <Fld label="Cost per unit (NGN)"><input inputMode="decimal" value={f.unit_cost_ngn} onChange={set('unit_cost_ngn')} /></Fld>
-      </div>
-      <Fld label="Notes"><input value={f.notes} onChange={set('notes')} placeholder="Supplier, colour, etc." /></Fld>
-      {err && <p className="err">{err}</p>}
-      <div><button className="btn solid" disabled={busy || !f.name} onClick={save}>Save material</button></div>
-    </div>
-  )
-}
-
-function Adjust({ m, onDone }) {
-  const [qty, setQty] = useState(''); const [reason, setReason] = useState(REASONS[0]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
-  async function apply(sign) {
-    setBusy(true); setErr('')
-    try { await api(`/admin/materials/${m.id}/adjust`, { method: 'POST', body: { delta: sign * Number(qty), reason } }); onDone() } catch (e) { setErr(e.message) }
-    setBusy(false)
-  }
-  return (
-    <div style={{ display: 'grid', gap: 20 }}>
-      <p className="muted">Currently <b>{m.stock} {m.unit}</b> in stock.</p>
-      <div className="row" style={{ gap: 20 }}>
-        <Fld label={`Quantity (${m.unit})`}><input inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} /></Fld>
-        <Fld label="Reason"><select value={reason} onChange={(e) => setReason(e.target.value)}>{REASONS.map((r) => <option key={r}>{r}</option>)}</select></Fld>
-      </div>
-      {err && <p className="err">{err}</p>}
-      <div className="row"><button className="btn solid" disabled={busy || !Number(qty)} onClick={() => apply(1)}>+ Add stock</button><button className="btn" disabled={busy || !Number(qty)} onClick={() => apply(-1)}>− Remove stock</button></div>
-    </div>
-  )
-}
-
-function History({ m }) {
-  const [rows, setRows] = useState(null)
-  useEffect(() => { api(`/admin/materials/${m.id}/movements`).then(setRows).catch(() => setRows([])) }, [m.id])
-  if (!rows) return <p className="muted">Loading…</p>
-  if (!rows.length) return <p className="muted">No stock movements yet.</p>
-  return <div>{rows.map((r) => <div className="kv" key={r.id}><span>{new Date(r.created_at).toLocaleString()} · {r.reason}</span><span style={{ color: Number(r.delta) < 0 ? '#e08a7a' : '#8fc9a0' }}>{Number(r.delta) > 0 ? '+' : ''}{r.delta} {m.unit}</span></div>)}</div>
-}
+const CATS = ['Fabric', 'Lace', 'Thread', 'Zips & buttons', 'Beads & embellishment', 'Lining', 'Packaging', 'Other']
+const UNITS = ['yards', 'metres', 'pieces', 'rolls', 'packs', 'spools']
+const blank = { name: '', category: 'Fabric', unit: 'yards', stock: '', reorder_level: '', unit_cost_ngn: '', notes: '' }
 
 export default function Inventory() {
-  const [list, setList] = useState([]); const [q, setQ] = useState(''); const [cat, setCat] = useState('All'); const [lowOnly, setLowOnly] = useState(false)
-  const [modal, setModal] = useState(null); const [err, setErr] = useState('')
+  const toast = useToast(), [list, setList] = useState(null), [q, setQ] = useState(''), [cat, setCat] = useState('all'), [edit, setEdit] = useState(null), [adj, setAdj] = useState(null), [err, setErr] = useState('')
   const load = () => api('/admin/materials').then(setList).catch((e) => setErr(e.message))
   useEffect(() => { load() }, [])
-  const isLow = (m) => Number(m.stock) <= Number(m.reorder_level)
-  const cats = useMemo(() => ['All', ...new Set(list.map((m) => m.category).filter(Boolean))], [list])
-  const shown = list.filter((m) => (cat === 'All' || m.category === cat) && (!lowOnly || isLow(m)) && (!q || m.name.toLowerCase().includes(q.toLowerCase())))
-  const value = list.reduce((s, m) => s + Number(m.stock) * Number(m.unit_cost_ngn || 0), 0)
-  const done = () => { setModal(null); load() }
-  const del = async (m) => { if (!confirm(`Delete “${m.name}”?`)) return; setErr(''); try { await api(`/admin/materials/${m.id}`, { method: 'DELETE' }); load() } catch (e) { setErr(e.message) } }
-  const exportCsv = () => downloadCsv('inventory.csv', [['Material', 'Category', 'Unit', 'In stock', 'Reorder at', 'Unit cost (NGN)', 'Value (NGN)'], ...shown.map((m) => [m.name, m.category, m.unit, m.stock, m.reorder_level, m.unit_cost_ngn, Number(m.stock) * Number(m.unit_cost_ngn || 0)])])
-
+  const low = (m) => Number(m.stock) <= Number(m.reorder_level)
+  const shown = useMemo(() => (list || []).filter((m) => (cat === 'all' || (cat === 'low' ? low(m) : m.category === cat)) && (!q || m.name.toLowerCase().includes(q.toLowerCase()))), [list, q, cat])
+  const cats = [...new Set((list || []).map((m) => m.category).filter(Boolean))]
+  const value = (list || []).reduce((s, m) => s + Number(m.stock) * Number(m.unit_cost_ngn || 0), 0)
+  const save = async () => { try { const b = { ...edit, stock: Number(edit.stock) || 0, reorder_level: Number(edit.reorder_level) || 0, unit_cost_ngn: Number(edit.unit_cost_ngn) || 0 }; await api(edit.id ? `/admin/materials/${edit.id}` : '/admin/materials', { method: edit.id ? 'PATCH' : 'POST', body: b }); toast('Saved'); setEdit(null); load() } catch (e) { setEdit({ ...edit, err: e.message }) } }
+  const del = async () => { if (!confirm(`Delete ${edit.name}?`)) return; try { await api(`/admin/materials/${edit.id}`, { method: 'DELETE' }); setEdit(null); load() } catch (e) { setEdit({ ...edit, err: e.message }) } }
   return (
-    <Page kicker="Fabric & raw materials" title="Inventory" actions={<><button className="btn" onClick={exportCsv}>Export CSV</button><button className="btn solid" onClick={() => setModal({ type: 'edit', m: {} })}>Add material</button></>}>
-      <div className="kpis">
-        <Kpi label="Materials" value={list.length} />
-        <Kpi label="Low stock" value={list.filter(isLow).length} sub="at or below reorder level" />
-        <Kpi label="Stock value" value={naira(value)} sub="stock × cost per unit" />
-      </div>
-      <div className="row" style={{ gap: 24, marginBottom: 32, alignItems: 'flex-end' }}>
-        <Fld label="Search" grow="1 1 240px"><input value={q} onChange={(e) => setQ(e.target.value)} /></Fld>
-        <Fld label="Category" grow="0 1 220px"><select value={cat} onChange={(e) => setCat(e.target.value)}>{cats.map((c) => <option key={c}>{c}</option>)}</select></Fld>
-        <label className="row" style={{ gap: 10, paddingBottom: 12 }}><input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Low stock only</label>
-      </div>
-      {err && <p className="err">{err}</p>}
-      <div className="scroll-x"><table className="tbl">
-        <thead><tr><th>Material</th><th>Category</th><th>In stock</th><th>Reorder at</th><th>Cost / unit</th><th>Value</th><th>Status</th><th></th></tr></thead>
-        <tbody>{shown.map((m) => (
-          <tr key={m.id}><td>{m.name}</td><td>{m.category}</td><td>{m.stock} {m.unit}</td><td>{m.reorder_level}</td><td>{naira(m.unit_cost_ngn)}</td><td>{naira(Number(m.stock) * Number(m.unit_cost_ngn || 0))}</td>
-            <td>{isLow(m) ? <Badge s="low">Low</Badge> : <Badge s="ok">OK</Badge>}</td>
-            <td><div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-              <button className="pill" onClick={() => setModal({ type: 'adjust', m })}>Adjust</button>
-              <button className="pill" onClick={() => setModal({ type: 'history', m })}>History</button>
-              <button className="pill" onClick={() => setModal({ type: 'edit', m })}>Edit</button>
-              <button className="pill" onClick={() => del(m)}>Delete</button></div></td></tr>
-        ))}</tbody>
-      </table></div>
-      {shown.length === 0 && <p className="muted" style={{ marginTop: 16 }}>No materials found.</p>}
-      <Modal open={!!modal} onClose={() => setModal(null)} title={modal ? { edit: modal.m?.id ? 'Edit material' : 'New material', adjust: `Adjust · ${modal.m?.name}`, history: `History · ${modal.m?.name}` }[modal.type] : ''}>
-        {modal?.type === 'edit' && <MaterialForm key={modal.m.id || 'new'} m={modal.m} onDone={done} />}
-        {modal?.type === 'adjust' && <Adjust m={modal.m} onDone={done} />}
-        {modal?.type === 'history' && <History m={modal.m} />}
-      </Modal>
+    <Page kicker="Studio supplies" title="Inventory" sub="Fabric, lace, thread and trims. Stock is deducted when you confirm an order." actions={<Btn variant="gold" icon="plus" onClick={() => setEdit({ ...blank })}>Add material</Btn>}>
+      {err && <Msg>{err}</Msg>}
+      <div className="g3" style={{ marginBottom: 20 }}><Stat icon="box" tone="sky" label="Materials" value={(list || []).length} /><Stat icon="alert" tone={(list || []).filter(low).length ? 'rose' : 'sage'} label="Low stock" value={(list || []).filter(low).length} foot="At or below reorder level" /><Stat icon="wallet" tone="gold" label="Stock value" value={value} money /></div>
+      <div style={{ marginBottom: 12 }}><SearchBox value={q} onChange={setQ} placeholder="Search materials" /></div>
+      <FChips value={cat} onChange={setCat} items={[['all', 'All', (list || []).length], ['low', 'Low stock', (list || []).filter(low).length], ...cats.map((c) => [c, c])]} />
+      <div style={{ height: 14 }} />
+      {!list ? <Loading rows={3} h={120} /> : shown.length === 0 ? <Empty icon="box" title="No materials" text="Add the fabrics and supplies you use." action={<Btn variant="gold" icon="plus" onClick={() => setEdit({ ...blank })}>Add material</Btn>} /> : (
+        <div className="g3" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))' }}>{shown.map((m) => (
+          <Card key={m.id} className="hover" onClick={() => setEdit({ ...m })}>
+            <div className="hs"><div className="sp"><b style={{ fontSize: 16 }}>{m.name}</b><div className="mute" style={{ fontSize: 13 }}>{m.category}</div></div>{low(m) ? <Chip tone="t-rose" dot>Low</Chip> : <Chip tone="t-sage" dot>OK</Chip>}</div>
+            <div className="hs" style={{ margin: '14px 0 8px', alignItems: 'baseline' }}><span className="serif num" style={{ fontSize: 34 }}>{Number(m.stock)}</span><span className="mute">{m.unit}</span><span className="sp" /><span className="mute" style={{ fontSize: 12.5 }}>reorder at {m.reorder_level}</span></div>
+            <PayBar total={Math.max(1, Number(m.reorder_level) * 3)} paid={Number(m.stock)} tone={low(m) ? 'rose' : 'sage'} />
+            <div className="hs" style={{ marginTop: 14 }}><span className="mute" style={{ fontSize: 12.5 }}>{naira(m.unit_cost_ngn)} / {m.unit}</span><span className="sp" /><Btn size="sm" variant="soft" onClick={(e) => { e.stopPropagation(); setAdj(m) }}>Adjust stock</Btn></div>
+          </Card>))}</div>
+      )}
+      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit material' : 'Add material'} foot={<>{edit?.id && <Btn variant="dng" onClick={del} style={{ marginRight: 'auto' }}>Delete</Btn>}<Btn variant="ghost" onClick={() => setEdit(null)}>Cancel</Btn><Btn variant="gold" disabled={!edit?.name?.trim()} onClick={save}>Save</Btn></>}>
+        {edit && <div className="vs" style={{ '--g': '14px' }}>
+          <Field label="Name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+          <div className="fgrid c2"><Select label="Category" value={edit.category || ''} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>{CATS.map((c) => <option key={c}>{c}</option>)}</Select><Select label="Unit" value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })}>{UNITS.map((c) => <option key={c}>{c}</option>)}</Select></div>
+          <div className="fgrid c3">{!edit.id && <Field label="Opening stock" inputMode="decimal" value={edit.stock} onChange={(e) => setEdit({ ...edit, stock: e.target.value })} />}<Field label="Reorder level" inputMode="decimal" value={edit.reorder_level} onChange={(e) => setEdit({ ...edit, reorder_level: e.target.value })} /><Field label="Cost per unit" inputMode="decimal" affix="₦" value={edit.unit_cost_ngn} onChange={(e) => setEdit({ ...edit, unit_cost_ngn: e.target.value })} /></div>
+          <Field label="Notes (supplier, colour…)" value={edit.notes || ''} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /><Msg>{edit.err}</Msg>
+        </div>}
+      </Sheet>
+      <Adjust m={adj} onClose={() => setAdj(null)} onDone={() => { setAdj(null); load() }} />
     </Page>
+  )
+}
+
+function Adjust({ m, onClose, onDone }) {
+  const toast = useToast(), [d, setD] = useState(''), [r, setR] = useState(''), [mv, setMv] = useState([]), [err, setErr] = useState('')
+  useEffect(() => { if (m) { setD(''); setR(''); setErr(''); api(`/admin/materials/${m.id}/movements`).then(setMv).catch(() => {}) } }, [m?.id])
+  const go = async (sign) => { try { await api(`/admin/materials/${m.id}/adjust`, { method: 'POST', body: { delta: sign * Number(d), reason: r || (sign > 0 ? 'Restock' : 'Used / wasted') } }); toast('Stock updated'); onDone() } catch (e) { setErr(e.message) } }
+  return (
+    <Sheet open={!!m} onClose={onClose} title={m ? `Adjust · ${m.name}` : ''} sub={m ? `${Number(m.stock)} ${m.unit} in stock` : ''}>
+      <div className="vs" style={{ '--g': '14px' }}>
+        <Field label={`Quantity (${m?.unit})`} inputMode="decimal" value={d} onChange={(e) => setD(e.target.value.replace(/[^\d.]/g, ''))} /><Field label="Reason (optional)" value={r} onChange={(e) => setR(e.target.value)} /><Msg>{err}</Msg>
+        <div className="hs"><Btn variant="gold" className="sp" disabled={!(Number(d) > 0)} icon="plus" onClick={() => go(1)}>Add stock</Btn><Btn className="sp" disabled={!(Number(d) > 0)} onClick={() => go(-1)}>Remove</Btn></div>
+        <div className="card-t" style={{ marginTop: 8 }}>History</div>
+        {mv.length === 0 ? <p className="mute">No movements yet.</p> : mv.map((x) => <div key={x.id} className="kv2"><span>{x.reason}<br /><small className="mute">{ago(x.created_at)}</small></span><span style={{ color: Number(x.delta) > 0 ? 'var(--t-sage)' : 'var(--t-rose)' }}>{Number(x.delta) > 0 ? '+' : ''}{Number(x.delta)}</span></div>)}
+      </div>
+    </Sheet>
   )
 }

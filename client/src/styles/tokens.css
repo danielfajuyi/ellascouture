@@ -1,0 +1,49 @@
+/* ==========================================================================
+   ELLA'S COUTURE — DESIGN TOKENS  ("The Atelier")
+   One palette for the website, the client dashboard and the studio admin.
+   ========================================================================== */
+:root{
+  --gold:#C8A97E; --gold-dim:#8a6c3f; --gold-hi:#EBD9B4;
+  --serif:'Bodoni Moda','Playfair Display',Georgia,serif;
+  --sans:'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --r1:10px; --r2:14px; --r3:20px; --r4:28px;
+  --ink:#0E0C0A; --ivory:#F6F1E9;
+}
+
+/* ---------- DARK (default) ---------- */
+:root,[data-theme="dark"]{
+  --bg:#0B0A09; --bg2:#14110F; --bg3:#1C1814;
+  --fg:#F0EAE0; --fg2:rgba(240,234,224,.78); --fg3:rgba(240,234,224,.5);
+  --line:rgba(240,234,224,.11); --line2:rgba(240,234,224,.22);
+  --surface:rgba(240,234,224,.04); --surface2:rgba(240,234,224,.08);
+  --border:rgba(240,234,224,.14); --shadow:rgba(0,0,0,.7);
+  --logo-filter:invert(1); --logo-blend:screen;
+  --adm-bg:#0F0D0B; --adm-bg2:#16130F; --auth-bg:rgba(11,10,9,.94);
+  --gold-active:var(--gold); --input-bg:transparent;
+  /* dashboards */
+  --canvas:#0C0A09; --card:#16130F; --card2:#1D1915; --rail:#0F0D0B; --hero:#1A1611;
+  --primary:#F0EAE0; --on-primary:#0E0C0A;
+  --t-gold:#D5BA8C; --t-sage:#8FC59E; --t-rose:#F09C88; --t-amber:#EABD68; --t-sky:#92B3E0; --t-plum:#C29ECF;
+  --card-shadow:0 1px 0 rgba(255,255,255,.035) inset,0 24px 48px -28px rgba(0,0,0,.85);
+  --glow:radial-gradient(60% 60% at 8% -10%,rgba(200,169,126,.16),transparent 70%);
+  color-scheme:dark;
+}
+
+/* ---------- LIGHT ---------- */
+[data-theme="light"]{
+  --bg:#F5F0E8; --bg2:#EDE6D8; --bg3:#E5DDD0;
+  --fg:#1A1511; --fg2:rgba(26,21,17,.78); --fg3:rgba(26,21,17,.52);
+  --line:rgba(26,21,17,.1); --line2:rgba(26,21,17,.2);
+  --surface:rgba(26,21,17,.04); --surface2:rgba(26,21,17,.07);
+  --border:rgba(26,21,17,.13); --shadow:rgba(60,40,10,.16);
+  --logo-filter:none; --logo-blend:multiply;
+  --adm-bg:#EDE6D8; --adm-bg2:#E5DDD0; --auth-bg:rgba(245,240,232,.95);
+  --gold-active:var(--gold-dim); --input-bg:transparent;
+  --canvas:#F2EDE3; --card:#FFFDF9; --card2:#F7F2E9; --rail:#FAF6EF; --hero:#17130F;
+  --primary:#17130F; --on-primary:#F6F1E9;
+  --t-gold:#8A6C3F; --t-sage:#33704A; --t-rose:#B2432B; --t-amber:#8C6209; --t-sky:#34588F; --t-plum:#6F4A84;
+  --card-shadow:0 1px 2px rgba(40,28,14,.05),0 22px 40px -26px rgba(70,46,12,.3);
+  --glow:radial-gradient(60% 60% at 8% -10%,rgba(200,169,126,.28),transparent 70%);
+  color-scheme:light;
+}

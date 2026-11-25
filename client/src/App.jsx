@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout'
 import { RequireAuth, RequireAdmin } from './components/Guards'
 import Home from './pages/Home'
@@ -16,18 +16,30 @@ import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
 import PaymentCallback from './pages/PaymentCallback'
 import Receipt from './pages/Receipt'
-import Dashboard from './pages/Dashboard'
+import PublicInvoice from './pages/PublicInvoice'
+import ClientLayout from './pages/client/ClientLayout'
+import ClientHome from './pages/client/Home'
+import { OrderList as ClientOrders, OrderDetail as ClientOrder } from './pages/client/Orders'
+import ClientMeasure from './pages/client/Measurements'
+import ClientPayments from './pages/client/Payments'
+import ClientFittings from './pages/client/Fittings'
+import ClientGifts from './pages/client/Gifts'
+import ClientUpdates from './pages/client/Updates'
+import ClientProfile from './pages/client/Profile'
 import AdminAuth from './pages/admin/AdminAuth'
 import AdminLayout from './pages/admin/AdminLayout'
-import Overview from './pages/admin/Overview'
+import Dashboard from './pages/admin/Dashboard'
 import Orders from './pages/admin/Orders'
-import Clients from './pages/admin/Clients'
+import Customers from './pages/admin/Customers'
+import CustomerProfile from './pages/admin/CustomerProfile'
+import Schedule from './pages/admin/Schedule'
+import Invoices from './pages/admin/Invoices'
+import Team from './pages/admin/Team'
+import Settings from './pages/admin/Settings'
 import Products from './pages/admin/Products'
 import Inventory from './pages/admin/Inventory'
-import Tasks from './pages/admin/Tasks'
 import Finance from './pages/admin/Finance'
 import Inbox from './pages/admin/Inbox'
-import Messages from './pages/admin/Messages'
 
 export default function App() {
   return (
@@ -48,23 +60,40 @@ export default function App() {
         <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="reset-password" element={<ResetPassword />} />
         <Route path="payment/callback" element={<RequireAuth><PaymentCallback /></RequireAuth>} />
-        <Route path="dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
       </Route>
+      <Route path="dashboard" element={<RequireAuth><ClientLayout /></RequireAuth>}>
+        <Route index element={<ClientHome />} />
+        <Route path="orders" element={<ClientOrders />} />
+        <Route path="orders/:id" element={<ClientOrder />} />
+        <Route path="measurements" element={<ClientMeasure />} />
+        <Route path="payments" element={<ClientPayments />} />
+        <Route path="fittings" element={<ClientFittings />} />
+        <Route path="gifts" element={<ClientGifts />} />
+        <Route path="updates" element={<ClientUpdates />} />
+        <Route path="profile" element={<ClientProfile />} />
+      </Route>
+      <Route path="invoice/:token" element={<PublicInvoice />} />
       <Route path="receipt/:reference" element={<RequireAuth><Receipt /></RequireAuth>} />
 
       {/* Studio admin: its own sign-in, sign-up and layout */}
       <Route path="admin/login" element={<AdminAuth mode="login" />} />
       <Route path="admin/signup" element={<AdminAuth mode="signup" />} />
       <Route path="admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
-        <Route index element={<Overview />} />
+        <Route index element={<Dashboard />} />
         <Route path="orders" element={<Orders />} />
-        <Route path="clients" element={<Clients />} />
+        <Route path="customers" element={<Customers />} />
+        <Route path="customers/:id" element={<CustomerProfile />} />
+        <Route path="clients" element={<Navigate to="/admin/customers" replace />} />
+        <Route path="schedule" element={<Schedule />} />
+        <Route path="invoices" element={<Invoices />} />
+        <Route path="team" element={<Team />} />
+        <Route path="settings" element={<Settings />} />
         <Route path="products" element={<Products />} />
         <Route path="inventory" element={<Inventory />} />
-        <Route path="tasks" element={<Tasks />} />
+        <Route path="tasks" element={<Navigate to="/admin/team" replace />} />
         <Route path="finance" element={<Finance />} />
         <Route path="inbox" element={<Inbox />} />
-        <Route path="messages" element={<Messages />} />
+        <Route path="messages" element={<Navigate to="/admin/inbox" replace />} />
       </Route>
     </Routes>
   )

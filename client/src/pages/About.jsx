@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import Split from '../components/Split'
 import ScrollWords from '../components/ScrollWords'
 import Media from '../components/Media'
+import { useConfig } from '../context/ConfigContext'
 import Reveal from '../components/Reveal'
 import { STAGES } from '../lib/constants'
 
@@ -12,6 +13,7 @@ const VALUES = [
 ]
 
 export default function About() {
+  const { site } = useConfig()
   return (
     <>
       <section className="sec top">
@@ -20,9 +22,9 @@ export default function About() {
           <Split as="h1" className="display" text="Simply adorable, by *design*." />
         </div>
       </section>
-      <section><div className="wrap"><Media ratio="21/10" label="Wide photo: studio or founder portrait" /></div></section>
+      <section><div className="wrap"><Media ratio="21/10" label="The studio" src={site.about_image} /></div></section>
       <section className="sec">
-        <div className="wrap"><ScrollWords className="statement" text="[Write the brand story here: who Ella is, where the studio began, and what every client can expect when they walk in.]" /></div>
+        <div className="wrap"><ScrollWords className="statement" text={site.story || 'Every piece begins with a conversation and ends with a fitting that feels like it was always yours. Add your studio story in Admin → Settings → Website.'} /></div>
       </section>
       <section className="sec light">
         <div className="wrap">

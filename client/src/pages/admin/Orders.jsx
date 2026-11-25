@@ -1,110 +1,104 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, uploadMedia } from '../../lib/api'
+import { useSearchParams } from 'react-router-dom'
+import { Menu } from '../../components/ui/Sheet'
+import { fireConfetti } from '../../components/ui/Confetti'
+import { Avatar, Banner, Btn, Empty, FChips, Loading, Page, SearchBox, Seg } from '../../components/ui/kit'
+import { useToast } from '../../context/ToastContext'
+import { api } from '../../lib/api'
 import { STAGES } from '../../lib/constants'
-import { naira } from '../../lib/format'
-import { Page, Badge, Modal, Fld, Tabs } from '../../components/admin/Ui'
+import { daysFrom, downloadCsv, naira } from '../../lib/format'
+import { balance, isActive, orderNo, orderTitle } from '../../lib/orders'
+import { DueChip, OrderCard, OrderChips, useTeam } from './parts'
+import OrderDrawer from './OrderDrawer'
+import NewOrder from './NewOrder'
 
-const STATUSES = ['requested', 'quoted', 'pending_payment', 'deposit_paid', 'paid', 'confirmed', 'completed', 'cancelled']
 const FILTERS = {
-  All: () => true,
-  'New requests': (o) => o.status === 'requested',
-  'Awaiting payment': (o) => ['quoted', 'pending_payment', 'deposit_paid'].includes(o.status),
-  'Paid / in production': (o) => ['paid', 'confirmed'].includes(o.status),
-  Completed: (o) => o.status === 'completed',
-}
-
-function Detail({ order, mats, reload }) {
-  const sync = () => ({ stage: order.stage, status: order.status, assigned_to: order.assigned_to || '', due_date: order.due_date || '', total_ngn: order.total_ngn || '' })
-  const [f, setF] = useState(sync)
-  useEffect(() => setF(sync()), [order.stage, order.status, order.total_ngn, order.assigned_to, order.due_date])
-  const [notify, setNotify] = useState(false)
-  const [rows, setRows] = useState([{ material_id: '', qty: '' }])
-  const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
-  const run = async (fn, ok) => { setErr(''); setMsg(''); setBusy(true); try { await fn(); if (ok) setMsg(ok); await reload() } catch (e) { setErr(e.message) } setBusy(false) }
-
-  const save = () => run(() => api(`/admin/orders/${order.id}`, { method: 'PATCH', body: { ...f, notify, total_ngn: f.total_ngn === '' ? null : Number(f.total_ngn), due_date: f.due_date || null } }).then((o) => { if (notify && o.notified) setMsg(o.notified.status === 'sent' ? 'Saved. Client notified.' : `Saved. Not notified: ${o.notified.error || o.notified.skipped}`) }), '')
-  const confirm = () => run(() => api(`/admin/orders/${order.id}/confirm`, { method: 'POST', body: { materials: rows.filter((r) => r.material_id && Number(r.qty) > 0).map((r) => ({ material_id: r.material_id, qty: Number(r.qty) })) } }), 'Order confirmed and materials deducted.')
-  const upload = (e) => run(async () => { for (const file of e.target.files) { const m = await uploadMedia(file); await api(`/admin/orders/${order.id}/media`, { method: 'POST', body: m }) } }, 'Uploaded to the client’s media vault.')
-  const delMedia = (id) => run(() => api(`/admin/media/${id}`, { method: 'DELETE' }), 'Removed.')
-
-  return (
-    <div style={{ display: 'grid', gap: 28 }}>
-      <div>
-        <p className="muted">{order.profiles?.phone ? <a href={`tel:${order.profiles.phone}`}>{order.profiles.phone}</a> : 'No phone on file'} · {order.type === 'custom' ? 'Custom order' : `Ready-to-wear${order.size ? ` · size ${order.size}` : ''}`}</p>
-      </div>
-      {order.inspiration_urls?.length > 0 && <div className="thumbs" style={{ marginTop: 0 }}>{order.inspiration_urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" /></a>)}</div>}
-      <div>{Object.entries({ ...order.details, ...order.measurements }).map(([k, v]) => v ? <div className="kv" key={k}><span style={{ textTransform: 'capitalize' }}>{k}</span><span>{String(v)}</span></div> : null)}</div>
-
-      <div className="row" style={{ gap: 20 }}>
-        <Fld label="Price / quote (NGN)"><input inputMode="decimal" value={f.total_ngn} onChange={set('total_ngn')} /></Fld>
-        <Fld label="Paid so far"><input value={naira(order.paid_ngn)} disabled /></Fld>
-        <Fld label="Stage"><select value={f.stage} onChange={set('stage')}>{STAGES.map((s) => <option key={s}>{s}</option>)}</select></Fld>
-        <Fld label="Status"><select value={f.status} onChange={set('status')}>{STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select></Fld>
-        <Fld label="Assigned to"><input value={f.assigned_to} onChange={set('assigned_to')} /></Fld>
-        <Fld label="Due date"><input type="date" value={f.due_date} onChange={set('due_date')} /></Fld>
-      </div>
-      <p className="muted" style={{ fontSize: 13 }}>Setting a price on a new request sends it to “quoted”, and the client can then pay from their dashboard.</p>
-      <div className="row" style={{ gap: 24 }}><button className="btn solid" disabled={busy} onClick={save}>Save changes</button><label className="row" style={{ gap: 10, fontSize: 14 }}><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Tell the client about a stage change (SMS/WhatsApp)</label></div>
-
-      <div className="panel">
-        <p className="kicker" style={{ marginBottom: 12 }}>Materials (deducted from inventory on confirm)</p>
-        {order.materials_deducted ? <p className="muted">Materials were already deducted for this order.</p> : (
-          <>
-            {rows.map((r, i) => (
-              <div className="row" style={{ gap: 12, flexWrap: 'nowrap' }} key={i}>
-                <select value={r.material_id} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, material_id: e.target.value } : x)))}><option value="">Material…</option>{mats.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.stock} {m.unit})</option>)}</select>
-                <input style={{ width: 90 }} placeholder="Qty" inputMode="decimal" value={r.qty} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} />
-              </div>
-            ))}
-            <div className="row" style={{ marginTop: 16 }}>
-              <button className="pill" onClick={() => setRows([...rows, { material_id: '', qty: '' }])}>+ Material</button>
-              <button className="btn solid" disabled={busy} onClick={confirm}>Confirm order</button>
-            </div>
-            <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>Leave empty to use the product’s bill of materials (ready-to-wear). The material cost is booked to Finance automatically.</p>
-          </>
-        )}
-      </div>
-
-      <div className="panel">
-        <p className="kicker" style={{ marginBottom: 12 }}>Fitting media vault</p>
-        <div className="media-grid" style={{ marginBottom: 16 }}>
-          {order.fitting_media?.map((m) => (
-            <div key={m.id}>{m.kind === 'video' ? <video src={m.url} controls preload="metadata" /> : <img src={m.url} alt="" />}<button className="pill" style={{ marginTop: 6 }} onClick={() => delMedia(m.id)}>Remove</button></div>
-          ))}
-        </div>
-        <label className="btn" style={{ cursor: 'pointer' }}>Upload photos / videos<input type="file" hidden multiple accept="image/*,video/*" onChange={upload} /></label>
-      </div>
-      {msg && <p style={{ color: '#8fc9a0' }}>{msg}</p>}
-      {err && <p className="err">{err}</p>}
-    </div>
-  )
+  all: ['All', () => true],
+  requests: ['New requests', (o) => o.status === 'requested'],
+  awaiting: ['Awaiting payment', (o) => Number(o.total_ngn) > Number(o.paid_ngn || 0) && !['cancelled'].includes(o.status)],
+  progress: ['In production', (o) => ['Pattern drafting', 'Sewing', 'Fitting phase', 'Finishing'].includes(o.stage) && isActive(o)],
+  ready: ['Ready', (o) => o.stage === 'Ready' && isActive(o)],
+  due: ['Due soon', (o) => isActive(o) && o.due_date && daysFrom(o.due_date) <= 7],
+  rush: ['Rush', (o) => isActive(o) && o.priority === 'rush'],
 }
 
 export default function Orders() {
-  const [orders, setOrders] = useState([]); const [mats, setMats] = useState([])
-  const [filter, setFilter] = useState('All'); const [q, setQ] = useState(''); const [open, setOpen] = useState(null); const [err, setErr] = useState('')
-  const load = () => Promise.all([api('/admin/orders'), api('/admin/materials')]).then(([o, m]) => { setOrders(o); setMats(m) }).catch((e) => setErr(e.message))
+  const toast = useToast(), team = useTeam()
+  const [sp, setSp] = useSearchParams()
+  const [orders, setOrders] = useState(null), [mats, setMats] = useState([]), [err, setErr] = useState('')
+  const [scope, setScope] = useState('active'), [f, setF] = useState(FILTERS[sp.get('f')] ? sp.get('f') : 'all'), [q, setQ] = useState('')
+  const [view, setView] = useState(() => localStorage.getItem('ellas-orders-view') || 'cards')
+  const [dragId, setDragId] = useState(null), [over, setOver] = useState(null)
+  const openId = sp.get('o'), showNew = sp.get('new') === '1'
+
+  const load = () => Promise.all([api('/admin/orders'), api('/admin/materials')]).then(([o, m]) => { setOrders(o); setMats(m); setErr('') }).catch((e) => setErr(e.message))
   useEffect(() => { load() }, [])
-  const shown = useMemo(() => orders.filter(FILTERS[filter]).filter((o) => !q || `${o.id} ${o.profiles?.full_name || ''}`.toLowerCase().includes(q.toLowerCase())), [orders, filter, q])
-  const sel = orders.find((o) => o.id === open)
+  useEffect(() => { localStorage.setItem('ellas-orders-view', view) }, [view])
+  const setParam = (k, v) => setSp((p) => { const n = new URLSearchParams(p); v ? n.set(k, v) : n.delete(k); return n }, { replace: true })
+
+  const base = useMemo(() => (orders || []).filter((o) => scope === 'all' || (scope === 'active' ? isActive(o) : !isActive(o))), [orders, scope])
+  const shown = useMemo(() => base.filter(FILTERS[f][1]).filter((o) => !q || `${orderNo(o)} ${o.profiles?.full_name || ''} ${orderTitle(o)}`.toLowerCase().includes(q.toLowerCase())), [base, f, q])
+  const counts = useMemo(() => Object.fromEntries(Object.entries(FILTERS).map(([k, [, fn]]) => [k, base.filter(fn).length])), [base])
+  const open = orders?.find((o) => o.id === openId)
+
+  async function moveStage(o, stage) {
+    if (o.stage === stage) return
+    const prev = o.stage
+    setOrders((l) => l.map((x) => (x.id === o.id ? { ...x, stage } : x)))
+    try {
+      await api(`/admin/orders/${o.id}`, { method: 'PATCH', body: { stage } })
+      toast(`${orderNo(o)} → ${stage}`, { action: { label: 'Undo', run: async () => { setOrders((l) => l.map((x) => (x.id === o.id ? { ...x, stage: prev } : x))); await api(`/admin/orders/${o.id}`, { method: 'PATCH', body: { stage: prev } }).catch(() => {}) } } })
+      if (stage === 'Ready') fireConfetti()
+    } catch (e) { setOrders((l) => l.map((x) => (x.id === o.id ? { ...x, stage: prev } : x))); toast(e.message, { tone: 'rose' }) }
+  }
+  const stageMenu = (o) => <Menu align="right" trigger={<Btn size="sm" variant="soft" icon="swap">Stage</Btn>} items={STAGES.map((s) => ({ label: s, on: s === o.stage, icon: s === o.stage ? 'check' : undefined, onClick: () => moveStage(o, s) }))} />
+  const exportCsv = () => downloadCsv('orders.csv', [['Order', 'Customer', 'Piece', 'Total', 'Paid', 'Balance', 'Stage', 'Status', 'Due'], ...shown.map((o) => [orderNo(o), o.profiles?.full_name, orderTitle(o), o.total_ngn, o.paid_ngn, balance(o), o.stage, o.status, o.due_date])])
+
   return (
-    <Page kicker="Order & bespoke request hub" title="Orders">
-      <Tabs items={Object.keys(FILTERS)} value={filter} onChange={setFilter} />
-      <label className="field" style={{ maxWidth: 360, marginBottom: 32 }}><span>Search</span><input placeholder="Order number or client" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      {err && <p className="err">{err}</p>}
-      <div className="scroll-x"><table className="tbl">
-        <thead><tr><th>Order</th><th>Client</th><th>Type</th><th>Piece</th><th>Total</th><th>Paid</th><th>Stage</th><th>Status</th></tr></thead>
-        <tbody>{shown.map((o) => (
-          <tr key={o.id} onClick={() => setOpen(o.id)} style={{ cursor: 'pointer' }}>
-            <td>{o.id.slice(0, 8)}</td><td>{o.profiles?.full_name || '—'}</td><td>{o.type}</td><td>{o.products?.name || '—'}</td>
-            <td>{o.total_ngn ? naira(o.total_ngn) : '—'}</td><td>{naira(o.paid_ngn)}</td><td>{o.stage}</td><td><Badge s={o.status} /></td>
-          </tr>))}</tbody>
-      </table></div>
-      {shown.length === 0 && <p className="muted" style={{ marginTop: 16 }}>Nothing here.</p>}
-      <Modal open={!!sel} onClose={() => setOpen(null)} title={sel ? `${sel.profiles?.full_name || 'Client'} · ${sel.id.slice(0, 8)}` : ''}>
-        {sel && <Detail key={sel.id} order={sel} mats={mats} reload={load} />}
-      </Modal>
+    <Page kicker="Orders & bespoke requests" title="Orders" sub={orders ? `${base.length} order${base.length === 1 ? '' : 's'} · ${naira(base.reduce((s, o) => s + balance(o), 0))} outstanding` : ' '}
+      actions={<><Btn variant="ghost" icon="download" onClick={exportCsv} className="hide-m">Export</Btn><Btn variant="gold" icon="plus" onClick={() => setParam('new', '1')}>New order</Btn></>}>
+      {err && <Banner tone="rose" icon="alert" title="Couldn’t load orders.">{err}</Banner>}
+      <div className="hs wrapx" style={{ marginBottom: 14, '--g': '12px' }}>
+        <Seg id="scope" value={scope} onChange={setScope} items={[['active', 'Active'], ['archived', 'Archived'], ['all', 'All']]} />
+        <div className="sp" style={{ minWidth: 220 }}><SearchBox value={q} onChange={setQ} placeholder="Search order, customer or piece" /></div>
+        <Seg id="view" value={view} onChange={setView} items={[['cards', '', 'grid', 'Card view'], ['board', '', 'board', 'Board view'], ['table', '', 'list', 'Table view']]} />
+      </div>
+      <FChips value={f} onChange={(k) => { setF(k); setParam('f', k === 'all' ? '' : k) }} items={Object.entries(FILTERS).map(([k, [l]]) => [k, l, counts[k]])} />
+      <div style={{ height: 16 }} />
+
+      {!orders ? <Loading rows={3} h={170} /> : shown.length === 0 ? (
+        <Empty icon="orders" title={q || f !== 'all' ? 'No orders match' : 'No orders yet'} text={q || f !== 'all' ? 'Try a different filter or search.' : 'Create an order for a walk-in customer, or wait for a request from the website.'} action={<Btn variant="gold" icon="plus" onClick={() => setParam('new', '1')}>New order</Btn>} />
+      ) : view === 'cards' ? (
+        <div className="g3" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(300px,1fr))' }}>{shown.map((o) => <OrderCard key={o.id} o={o} onOpen={() => setParam('o', o.id)} onStage={stageMenu(o)} />)}</div>
+      ) : view === 'board' ? (
+        <div className="kan">
+          {STAGES.map((s) => {
+            const col = shown.filter((o) => o.stage === s)
+            return (
+              <div key={s} className={`kan-col ${over === s ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(s) }} onDragLeave={() => setOver(null)} onDrop={() => { const o = orders.find((x) => x.id === dragId); setOver(null); setDragId(null); o && moveStage(o, s) }}>
+                <div className="kan-h">{s}<small>{col.length}</small></div>
+                {col.map((o) => <OrderCard key={o.id} o={o} draggable dragging={dragId === o.id} onDragStart={() => setDragId(o.id)} onDragEnd={() => { setDragId(null); setOver(null) }} onOpen={() => setParam('o', o.id)} onStage={stageMenu(o)} />)}
+                {col.length === 0 && <p className="mute tc" style={{ fontSize: 12.5, padding: '18px 6px' }}>Drop an order here</p>}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="card scrollx" style={{ padding: '18px 0' }}>
+          <table className="tbl2">
+            <thead><tr><th>Order</th><th>Customer</th><th>Piece</th><th className="r">Total</th><th className="r">Balance</th><th>Stage</th><th>Due</th><th>Status</th></tr></thead>
+            <tbody>{shown.map((o) => (
+              <tr key={o.id} className="click" onClick={() => setParam('o', o.id)}>
+                <td><b>{orderNo(o)}</b></td><td><div className="hs"><Avatar name={o.profiles?.full_name} size="sm" />{o.profiles?.full_name || '—'}</div></td><td>{orderTitle(o)}</td>
+                <td className="r num">{o.total_ngn ? naira(o.total_ngn) : '—'}</td><td className="r num" style={{ color: balance(o) > 0 ? 'var(--t-rose)' : undefined }}>{o.total_ngn ? naira(balance(o)) : '—'}</td>
+                <td>{o.stage}</td><td><DueChip o={o} /></td><td><OrderChips o={o} sm /></td>
+              </tr>))}</tbody>
+          </table>
+        </div>
+      )}
+
+      {open && <OrderDrawer order={open} mats={mats} team={team} reload={load} onClose={() => setParam('o', '')} onDeleted={() => { setParam('o', ''); load() }} />}
+      <NewOrder open={showNew} onClose={() => setParam('new', '')} onCreated={(o) => { load(); setParam('o', o.id); setParam('new', '') }} />
     </Page>
   )
 }
