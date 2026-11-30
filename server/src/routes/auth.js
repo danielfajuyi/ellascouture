@@ -29,7 +29,7 @@ r.post('/register', authLimiter, wrap(async (req, res) => {
     if (/already|registered|exists/i.test(error.message)) return bad(res, 'An account with this email already exists. Try signing in.', 409)
     return bad(res, error.message || 'Registration failed', 400)
   }
-  await db.from('profiles').upsert({ id: data.user.id, full_name: full_name?.trim() || null, role: 'client' })
+  await db.from('profiles').upsert({ id: data.user.id, full_name: full_name?.trim() || null, email: normEmail, role: 'client' })
 
   // Sign them in straight away (throwaway client, so the shared client is never affected)
   const s = await authClient().auth.signInWithPassword({ email: normEmail, password })
@@ -169,7 +169,8 @@ r.get('/google/callback', async (req, res) => {
       role: role,
     })
 
-    return res.redirect(`${siteUrl(req)}/auth/callback?token=${encodeURIComponent(token)}&from=${encodeURIComponent(role === 'admin' && !from.startsWith('/admin') ? '/admin' : from)}`)
+    const nextPath = role === 'admin' ? (from.startsWith('/admin') ? from : '/admin') : (from.startsWith('/admin') ? '/dashboard' : from)
+    return res.redirect(`${siteUrl(req)}/auth/callback?token=${encodeURIComponent(token)}&from=${encodeURIComponent(nextPath)}`)
   } catch (err) {
     console.error('Google callback error:', err)
     return fail(err.message || 'Authentication error. Please try again.')

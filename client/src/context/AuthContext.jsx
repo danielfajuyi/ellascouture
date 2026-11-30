@@ -33,6 +33,7 @@ export function AuthProvider({ children }) {
     return res
   }
   const login = async (email, password) => accept(await api('/auth/login', { method: 'POST', body: { email, password } }))
+  const adminLogin = async (email, password) => accept(await api('/admin-auth/login', { method: 'POST', body: { email, password } }))
   const signup = async ({ full_name, email, password }) => accept(await api('/auth/register', { method: 'POST', body: { full_name, email, password } }))
 
   // Second step of an admin sign-in
@@ -58,7 +59,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <Ctx.Provider value={{ token: getToken(), user, profile, loading, isAdmin: profile?.role === 'admin', staff: profile?.staff || null, perms: profile?.perms || [], can: (p) => (profile?.perms || []).includes(p), finishMfa, adoptSession, login, signup, signOut, signInWithGoogle, refreshProfile }}>
+    <Ctx.Provider value={{ token: getToken(), user, profile, loading, isAdmin: profile?.role === 'admin', staff: profile?.staff || null, perms: profile?.perms || [], can: (p) => (profile?.perms || []).includes(p), finishMfa, adoptSession, login, adminLogin, signup, signOut, signInWithGoogle, refreshProfile }}>
       {children}
     </Ctx.Provider>
   )

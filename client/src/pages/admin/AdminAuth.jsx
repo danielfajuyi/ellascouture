@@ -9,7 +9,7 @@ import { GoogleIcon } from '../Login'
 
 export default function AdminAuth({ mode }) {
   const nav = useNavigate()
-  const { user, isAdmin, loading, login, finishMfa, signInWithGoogle, signOut, refreshProfile } = useAuth()
+  const { user, isAdmin, loading, adminLogin, finishMfa, signInWithGoogle, signOut, refreshProfile } = useAuth()
   const loc = useLocation()
   // Two-step: the first step (password or Google) hands us a short-lived ticket; the code completes the sign-in.
   const [ticket, setTicket] = useState(loc.state?.mfa || ''), [code, setCode] = useState(''), [backup, setBackup] = useState(false)
@@ -18,7 +18,7 @@ export default function AdminAuth({ mode }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   useEffect(() => { document.body.classList.remove('is-site'); if (!loading && user && isAdmin) nav('/admin', { replace: true }) }, [user, loading, isAdmin])
   const run = async (fn) => { setErr(''); setBusy(true); try { await fn() } catch (e) { setErr(e.message || 'Operation failed') } setBusy(false) }
-  const handleLogin = (e) => { e.preventDefault(); run(async () => { const res = await login(f.email, f.password); if (res?.mfa_required) { setTicket(res.mfa_token); setF((x) => ({ ...x, password: '' })); return } await refreshProfile() }) }
+  const handleLogin = (e) => { e.preventDefault(); run(async () => { const res = await adminLogin(f.email, f.password); if (res?.mfa_required) { setTicket(res.mfa_token); setF((x) => ({ ...x, password: '' })); return } await refreshProfile() }) }
   const submitCode = (c = code) => run(async () => { try { await finishMfa(ticket, c); await refreshProfile() } catch (e) { setCode(''); if (e.code === 'mfa_expired') { setTicket(''); setErr('That sign-in timed out. Please start again.'); return } throw e } })
   const handleSignup = (e) => { e.preventDefault(); run(async () => { const res = await api('/admin-auth/register', { method: 'POST', body: f }); if (res.token) setSession(res.token, res.refresh_token); await refreshProfile() }) }
   const claimAccess = () => run(async () => { await api('/admin-auth/claim', { method: 'POST', body: { code: claim } }); await refreshProfile() })

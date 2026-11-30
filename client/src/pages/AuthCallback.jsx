@@ -28,7 +28,8 @@ export default function AuthCallback() {
     if (loading || !user) return
     const from = sessionStorage.getItem('ellas-from')
     sessionStorage.removeItem('ellas-from')
-    nav(from || (isAdmin ? '/admin' : '/dashboard'), { replace: true })
+    const safeFrom = from && (!from.startsWith('/admin') || isAdmin) ? from : (isAdmin ? '/admin' : '/dashboard')
+    nav(safeFrom, { replace: true })
   }, [user, loading, isAdmin])
   useEffect(() => { const t = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(t) }, [])
 

@@ -16,7 +16,7 @@ import PaySheet from './PaySheet'
 export default function Home() {
   const { profile } = useAuth(), { dash, reload, err } = useClient(), nav = useNavigate(), toast = useToast()
   const [i, setI] = useState(0), [pay, setPay] = useState(null)
-  if (!dash) return <Page>{err ? <p className="mute">{err}</p> : <Loading rows={3} h={160} />}</Page>
+  if (!dash) return <Page>{err ? <div className="msg" style={{ '--c': 'var(--t-rose)' }}><Icon n="alert" />{err}</div> : <Loading rows={3} h={160} />}</Page>
   const active = dash.orders.filter(isActive), o = active[Math.min(i, active.length - 1)]
   const owed = dash.orders.filter((x) => x.status !== 'cancelled').reduce((s, x) => s + balance(x), 0)
   const appt = dash.appointments[0], due = o && dueInfo(o)
