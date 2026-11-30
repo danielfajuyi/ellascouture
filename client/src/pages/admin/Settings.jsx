@@ -95,7 +95,20 @@ export default function Settings() {
           <div className="opt"><span className="ic"><Icon n="orders" /></span><span className="sp"><b>Orders view</b><span>How the Orders page opens on this device.</span></span><Seg id="ov" value={localStorage.getItem('ellas-orders-view') || 'cards'} onChange={(v) => { localStorage.setItem('ellas-orders-view', v); toast('Saved'); setS({ ...s }) }} items={[['cards', 'Cards'], ['board', 'Board'], ['table', 'Table']]} /></div>
           <div className="opt"><span className="ic"><Icon n="search" /></span><span className="sp"><b>Quick search</b><span>Press <span className="kbd">⌘ K</span> or <span className="kbd">Ctrl K</span> anywhere to jump to a customer, order or page.</span></span></div></Card>}
 
-        {tab === 'account' && <Card title="Your account" big action={<Btn variant="gold" busy={busy === 'me'} onClick={async () => { setBusy('me'); try { await api('/me', { method: 'PATCH', body: me }); await refreshProfile(); toast('Profile updated') } catch (e) { setErr(e.message) } setBusy('') }}>Save</Btn>}><div className="vs" style={{ '--g': '14px' }}><Field label="Full name" value={me.full_name} onChange={(e) => setMe({ ...me, full_name: e.target.value })} /><Field label="Phone" value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} /><div className="stitch" /><Btn variant="dng" icon="logout" onClick={signOut} style={{ width: 'fit-content' }}>Sign out</Btn></div></Card>}
+        {tab === 'account' && (() => {
+          const isEnvAdmin = profile?.id === '00000000-0000-0000-0000-000000000001'
+          return (
+            <Card title="Your account" big action={!isEnvAdmin && <Btn variant="gold" busy={busy === 'me'} onClick={async () => { setBusy('me'); try { await api('/me', { method: 'PATCH', body: me }); await refreshProfile(); toast('Profile updated') } catch (e) { setErr(e.message) } setBusy('') }}>Save</Btn>}>
+              <div className="vs" style={{ '--g': '14px' }}>
+                {isEnvAdmin && <p className="mute" style={{ fontSize: 13.5 }}>You are signed in as the default server administrator (<code>.env</code>). To use a personal profile with a custom name and phone, add yourself under <b>Team access</b>.</p>}
+                <Field label="Full name" value={me.full_name} disabled={isEnvAdmin} onChange={(e) => setMe({ ...me, full_name: e.target.value })} />
+                <Field label="Phone" value={me.phone} disabled={isEnvAdmin} onChange={(e) => setMe({ ...me, phone: e.target.value })} />
+                <div className="stitch" />
+                <Btn variant="dng" icon="logout" onClick={signOut} style={{ width: 'fit-content' }}>Sign out</Btn>
+              </div>
+            </Card>
+          )
+        })()}
       </div>
     </Page>
   )

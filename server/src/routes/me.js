@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import { db } from '../lib/db.js'
 import { wrap, must, bad, pick } from '../lib/util.js'
 import { requireAuth } from '../middleware/auth.js'
+import { ENV_ADMIN_ID } from '../lib/permissions.js'
 import { buildInvoice, orderCode } from '../lib/invoice.js'
 import { addEvent } from '../lib/inbox.js'
 import { writeAudit } from '../lib/audit.js'
@@ -13,10 +14,13 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 r.get('/me', requireAuth, (req, res) => res.json({ ...req.profile, email: req.user.email }))
 
 r.patch('/me', requireAuth, wrap(async (req, res) => {
+  if (req.user.id === ENV_ADMIN_ID) return bad(res, 'The default Studio Admin account is managed via server settings (.env). Create a personal owner account in Team access to customize your profile.')
   const patch = pick(req.body, ['full_name', 'phone', 'birthday', 'address', 'gender', 'prefs'])
   if (patch.birthday === '') patch.birthday = null
   if (patch.prefs && typeof patch.prefs !== 'object') delete patch.prefs
-  res.json(must(await db.from('profiles').update(patch).eq('id', req.user.id).select().single()))
+  const row = must(await db.from('profiles').update(patch).eq('id', req.user.id).select().maybeSingle())
+  if (!row) return bad(res, 'Profile not found', 404)
+  res.json(row)
 }))
 
 // Explicit columns: the studio's internal notes and tailor assignments are never sent to customers.
