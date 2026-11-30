@@ -6,6 +6,7 @@ import InvoicePaper from '../../components/InvoicePaper'
 import { fireConfetti } from '../../components/ui/Confetti'
 import { Sheet, Modal } from '../../components/ui/Sheet'
 import { Area, Avatar, Btn, Chip, Field, Msg, PayBar, Select, TabBar, Pickers } from '../../components/ui/kit'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { api, uploadMedia } from '../../lib/api'
 import { PAY_METHODS, STAGES, STAGE_NOTE } from '../../lib/constants'
@@ -17,7 +18,7 @@ import ItemsEditor, { blankItem, itemsTotal } from './ItemsEditor'
 const EV_TONE = { stage: 'sky', payment: 'sage', media: 'plum', quote: 'amber', created: 'gold', status: 'gold', note: 'gold' }
 
 export default function OrderDrawer({ order, mats, team, onClose, reload, onDeleted }) {
-  const toast = useToast()
+  const toast = useToast(), { can } = useAuth(), full = can('orders') // a tailor gets a simpler drawer: stage, brief, measurements, photos
   const [tab, setTab] = useState('overview'), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const [f, setF] = useState(null), [items, setItems] = useState([]), [events, setEvents] = useState([])
   const [pay, setPay] = useState({ amount: '', method: 'transfer', note: '' }), [note, setNote] = useState('')
@@ -52,16 +53,16 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
     <>
       <Sheet open onClose={onClose} wide
         head={<div><div className="hs wrapx" style={{ '--g': '8px' }}><span className="oc-code" style={{ font: '800 12px var(--sans)', letterSpacing: '.14em', color: 'var(--fg3)' }}>{orderNo(o)}</span>{o.priority === 'rush' && <span className="rush"><Icon n="flame" />Rush</span>}<DueChip o={o} /></div><h3 style={{ marginTop: 4 }}>{orderTitle(o)}</h3><div className="hs wrapx" style={{ '--g': '6px', marginTop: 8 }}><OrderChips o={o} /></div></div>}
-        foot={tab === 'overview' ? <><Btn variant="ghost" onClick={onClose}>Close</Btn><Btn variant="pri" busy={busy} onClick={saveOverview}>Save changes</Btn></> : null}>
+        foot={tab === 'overview' && full ? <><Btn variant="ghost" onClick={onClose}>Close</Btn><Btn variant="pri" busy={busy} onClick={saveOverview}>Save changes</Btn></> : null}>
         <div className="card flat" style={{ padding: 14, marginBottom: 18 }}>
-          <div className="hs"><Avatar name={cust.full_name} size="lg" /><div className="t sp" style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>{cust.full_name || 'Customer'}</b><div className="mute ellip">{cust.phone || 'No phone on file'}</div></div>
+          <div className="hs"><Avatar name={cust.full_name} size="lg" /><div className="t sp" style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>{cust.full_name || 'Customer'}</b><div className="mute ellip">{can('customers') ? (cust.phone || 'No phone on file') : 'Customer'}</div></div>
             <div className="hs" style={{ '--g': '8px' }}>
               {cust.phone && <a className="icon-bt" style={{ width: 40, height: 40 }} href={`tel:${cust.phone}`} aria-label="Call"><Icon n="phone" size={18} /></a>}
               {cust.phone && <a className="icon-bt" style={{ width: 40, height: 40 }} href={waLink(cust.phone, `Hello ${cust.full_name?.split(' ')[0] || ''}, an update on ${orderNo(o)}: `)} target="_blank" rel="noreferrer" aria-label="WhatsApp"><Icon n="whatsapp" size={18} /></a>}
-              <Link className="icon-bt" style={{ width: 40, height: 40 }} to={`/admin/customers/${o.client_id}`} aria-label="Open profile"><Icon n="user" size={18} /></Link>
+              {can('customers') && <Link className="icon-bt" style={{ width: 40, height: 40 }} to={`/admin/customers/${o.client_id}`} aria-label="Open profile"><Icon n="user" size={18} /></Link>}
             </div></div>
         </div>
-        <TabBar id="od" value={tab} onChange={setTab} items={[['overview', 'Overview'], ['billing', 'Billing', total > 0 && due > 0 ? '₦' : ''], ['production', 'Production'], ['timeline', 'Timeline', events.length || '']]} />
+        <TabBar id="od" value={tab} onChange={setTab} items={[['overview', 'Overview'], ...(full ? [['billing', 'Billing', total > 0 && due > 0 ? '₦' : '']] : []), ['production', 'Production'], ['timeline', 'Timeline', events.length || '']]} />
         {err && <div style={{ marginBottom: 14 }}><Msg>{err}</Msg></div>}
 
         {tab === 'overview' && (
@@ -72,13 +73,14 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
               <p className="mute" style={{ fontSize: 13.5, margin: '14px 0 12px' }}>{STAGE_NOTE[o.stage]}</p>
               {next && o.status !== 'cancelled' && <Btn variant="gold" block iconRight="arrow-r" busy={busy} onClick={() => setStage(next)}>Advance to {next}</Btn>}
             </div>
-            <div className="fgrid c2">
+            {!full && o.due_date && <div className="kv2" style={{ borderTop: 0 }}><span>Delivery date</span><span>{fmtDate(o.due_date)}</span></div>}
+            {full && <div className="fgrid c2">
               <Select label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
               <Field label="Delivery date" type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} />
               <Select label="Assigned to" value={f.assigned_to} onChange={(e) => setF({ ...f, assigned_to: e.target.value })}><option value="">Unassigned</option>{team.map((t) => <option key={t.id} value={t.name}>{t.name}{t.role ? ` · ${t.role}` : ''}</option>)}</Select>
               <Select label="Priority" value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}><option value="normal">Normal</option><option value="rush">Rush</option></Select>
-            </div>
-            <Area label="Internal notes (never shown to the customer)" value={f.internal_notes} onChange={(e) => setF({ ...f, internal_notes: e.target.value })} />
+            </div>}
+            {full && <Area label="Internal notes (never shown to the customer)" value={f.internal_notes} onChange={(e) => setF({ ...f, internal_notes: e.target.value })} />}
             <div>
               <div className="card-t" style={{ marginBottom: 8 }}>Design brief</div>
               {Object.entries({ ...o.details }).filter(([, v]) => v).map(([k, v]) => <div className="kv2" key={k}><span style={{ textTransform: 'capitalize' }}>{k}</span><span>{String(v)}</span></div>)}
@@ -87,14 +89,14 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
             </div>
             <div>
               <div className="card-t" style={{ marginBottom: 8 }}>Measurements on this order</div>
-              {Object.entries(o.measurements || {}).filter(([, v]) => v).length ? <div className="mchips">{Object.entries(o.measurements).filter(([, v]) => v).map(([k, v]) => <span className="mchip" key={k}><span>{k}</span><b>{v}</b></span>)}</div> : <p className="mute">None attached. <Link className="link" to={`/admin/customers/${o.client_id}`}>Open their measurements</Link></p>}
+              {Object.entries(o.fit || o.measurements || {}).filter(([, v]) => v).length ? <div className="mchips">{Object.entries(o.fit || o.measurements).filter(([, v]) => v).map(([k, v]) => <span className="mchip" key={k}><span>{k}</span><b>{v}{o.fit ? ' cm' : ''}</b></span>)}</div> : <p className="mute">None attached. <Link className="link" to={`/admin/customers/${o.client_id}`}>Open their measurements</Link></p>}
             </div>
-            <div className="stitch" style={{ margin: 0 }} />
+            {full && <><div className="stitch" style={{ margin: 0 }} />
             <div className="hs wrapx">
               <Btn size="sm" variant="ghost" onClick={() => patch({ archived: !o.archived }, o.archived ? 'Restored' : 'Archived')} icon="box">{o.archived ? 'Restore' : 'Archive'}</Btn>
               {o.status !== 'cancelled' && <Btn size="sm" variant="dng" onClick={() => patch({ status: 'cancelled' }, 'Order cancelled')}>Cancel order</Btn>}
-              {paid === 0 && (confirmDel ? <><Btn size="sm" variant="dng" onClick={del} busy={busy}>Yes, delete forever</Btn><Btn size="sm" variant="ghost" onClick={() => setConfirmDel(false)}>Keep</Btn></> : <Btn size="sm" variant="dng" icon="trash" onClick={() => setConfirmDel(true)}>Delete</Btn>)}
-            </div>
+              {paid === 0 && can('orders.delete') && (confirmDel ? <><Btn size="sm" variant="dng" onClick={del} busy={busy}>Yes, delete forever</Btn><Btn size="sm" variant="ghost" onClick={() => setConfirmDel(false)}>Keep</Btn></> : <Btn size="sm" variant="dng" icon="trash" onClick={() => setConfirmDel(true)}>Delete</Btn>)}
+            </div></>}
           </div>
         )}
 
@@ -111,7 +113,7 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
               <div style={{ margin: '12px 0 4px' }}><PayBar total={total} paid={paid} /></div>
               <div className="mute" style={{ fontSize: 12.5 }}>of {total > 0 ? naira(total) : 'no price yet'}</div>
             </div>
-            {total > 0 && due > 0 && (
+            {total > 0 && due > 0 && can('payments.record') && (
               <div className="vs">
                 <div className="card-t">Record a payment</div>
                 <div className="fgrid c2"><Field label="Amount" inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/[^\d.]/g, '') })} affix="₦" /><Select label="Method" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>{PAY_METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></div>
@@ -127,7 +129,7 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
 
         {tab === 'production' && (
           <div className="vs" style={{ '--g': '22px' }}>
-            <div>
+            {full && <div>
               <div className="card-t" style={{ marginBottom: 10 }}>Materials · deducted from inventory on confirm</div>
               {o.materials_deducted ? <Msg tone="sage">Materials have already been deducted for this order.</Msg> : (
                 <div className="vs">
@@ -141,7 +143,7 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
                   <p className="mute" style={{ fontSize: 12.5 }}>Leave empty to use the product’s bill of materials. Material cost is booked to Finance automatically.</p>
                 </div>
               )}
-            </div>
+            </div>}
             <div>
               <div className="card-t" style={{ marginBottom: 10 }}>Fitting media vault · visible to the customer</div>
               <div className="media-grid" style={{ marginBottom: 12 }}>{o.fitting_media?.map((m) => <div key={m.id}>{m.kind === 'video' ? <video src={m.url} controls preload="metadata" /> : <img src={m.url} alt="" />}<button className="x" onClick={() => run(() => api(`/admin/media/${m.id}`, { method: 'DELETE' }), 'Removed')} aria-label="Remove"><Icon n="x" /></button></div>)}</div>

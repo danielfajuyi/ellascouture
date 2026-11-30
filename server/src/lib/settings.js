@@ -1,4 +1,5 @@
 import { db } from './db.js'
+import { DEFAULT_TEMPLATES, DEFAULT_FOLLOWUPS } from './followupsCore.js'
 
 // Defaults used until the studio saves its own settings. Everything here can be edited in Admin > Settings.
 export const DEFAULTS = {
@@ -7,19 +8,28 @@ export const DEFAULTS = {
   measure: { unit: 'in', fields: null },
   notify: { due_reminders: true, reminder_time: '09:00', whatsapp: true, sms: false, email: false, weekly_summary: true },
   site: { hero_image: '', about_image: '', story: '', announcement: '', gallery: [] },
+  security: { require_2fa: false },
+  messages: { ...DEFAULT_TEMPLATES },
+  followups: { ...DEFAULT_FOLLOWUPS },
 }
 
+const cache = new Map() // key -> { v, t }: settings are read on almost every request, so keep them for 30 seconds
 export async function getSetting(key) {
+  const hit = cache.get(key)
+  if (hit && Date.now() - hit.t < 30_000) return hit.v
+  let v
   try {
     const { data, error } = await db.from('settings').select('value').eq('key', key).maybeSingle()
-    if (error) return { ...DEFAULTS[key] }
-    return { ...DEFAULTS[key], ...(data?.value || {}) }
-  } catch { return { ...DEFAULTS[key] } }
+    v = error ? { ...DEFAULTS[key] } : { ...DEFAULTS[key], ...(data?.value || {}) }
+  } catch { v = { ...DEFAULTS[key] } }
+  cache.set(key, { v, t: Date.now() })
+  return v
 }
 
 export async function putSetting(key, value) {
   const { data, error } = await db.from('settings').upsert({ key, value, updated_at: new Date().toISOString() }).select().single()
   if (error) throw Object.assign(new Error(error.message.includes('settings') ? 'Run server/supabase/migration_v4.sql in Supabase first.' : error.message), { status: 400 })
+  cache.delete(key)
   return { ...DEFAULTS[key], ...data.value }
 }
 

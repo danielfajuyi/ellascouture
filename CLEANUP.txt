@@ -1,0 +1,10 @@
+Files that older versions left behind. They are no longer used by the app (nothing imports them),
+and are safe to delete:
+
+client/src/index.css
+client/src/components/admin/            (the whole folder)
+client/src/pages/Dashboard.jsx
+client/src/pages/admin/Clients.jsx
+client/src/pages/admin/Messages.jsx
+client/src/pages/admin/Overview.jsx
+client/src/pages/admin/Tasks.jsx

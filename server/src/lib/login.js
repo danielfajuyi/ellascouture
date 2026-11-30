@@ -1,10 +1,16 @@
 import crypto from 'node:crypto'
 import { db } from './db.js'
 import { authClient } from './authClient.js'
-import { signToken } from './token.js'
+import { signToken, verifyToken } from './token.js'
+import { mfa } from './security.js'
+import { permsOf, staffRoleOf } from './permissions.js'
 
-export const ENV_ADMIN_ID = '00000000-0000-0000-0000-000000000001'
-const fail = (status, message) => Object.assign(new Error(message), { status })
+export { ENV_ADMIN_ID } from './permissions.js'
+import { ENV_ADMIN_ID } from './permissions.js'
+const fail = (status, message, code) => Object.assign(new Error(message), { status, code })
+// Profile as the website needs it: with the staff role and the list of things it may do.
+export const decorate = (p) => { const staff = staffRoleOf(p); return { ...p, staff, perms: permsOf(staff) } }
+const mfaChallenge = (id, email, full_name) => ({ ok: true, mfa_required: true, mfa_token: signToken({ purpose: 'mfa', id, email, full_name }, 300) })
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest()
 const sameSecret = (a, b) => crypto.timingSafeEqual(sha(a), sha(b))
 
@@ -37,12 +43,34 @@ export async function loginWithPassword(email, password, { adminOnly = false } =
   if (adminEmail && adminPassword && e === adminEmail && sameSecret(password, adminPassword)) {
     const user = { id: ENV_ADMIN_ID, email: process.env.ADMIN_EMAIL, user_metadata: { full_name: 'Studio Admin' } }
     const profile = { id: ENV_ADMIN_ID, full_name: 'Studio Admin', role: 'admin', email: user.email }
-    return { ok: true, token: signToken({ id: ENV_ADMIN_ID, email: user.email, full_name: 'Studio Admin', role: 'admin' }), user, profile }
+    if (await mfa.isEnabled(ENV_ADMIN_ID)) return mfaChallenge(ENV_ADMIN_ID, user.email, 'Studio Admin')
+    return { ok: true, token: signToken({ id: ENV_ADMIN_ID, email: user.email, full_name: 'Studio Admin', role: 'admin' }), user, profile: decorate(profile) }
   }
 
   const { data, error } = await authClient().auth.signInWithPassword({ email: e, password })
   if (error || !data.session) throw fail(401, friendly(error?.message))
   const profile = await ensureProfile(data.user)
   if (adminOnly && profile?.role !== 'admin') throw fail(403, 'Access denied. This account does not have admin privileges.')
-  return { ok: true, token: data.session.access_token, refresh_token: data.session.refresh_token, user: data.user, profile }
+  // Admins with two-step verification get NO session until the code is checked (this holds on every sign-in page).
+  if (profile?.role === 'admin' && (await mfa.isEnabled(profile.id))) return mfaChallenge(profile.id, data.user.email, profile.full_name)
+  if (profile?.role === 'admin') db.from('profiles').update({ last_login_at: new Date().toISOString() }).eq('id', profile.id).then(() => {}, () => {})
+  return { ok: true, token: data.session.access_token, refresh_token: data.session.refresh_token, user: data.user, profile: decorate({ ...profile, email: data.user.email }) }
+}
+
+// Second step of an admin sign-in: the ticket from the first step + a code from the app (or a backup code).
+export async function finishMfaLogin(ticket, code) {
+  const p = verifyToken(ticket)
+  if (!p || p.purpose !== 'mfa') throw fail(401, 'This sign-in expired. Please start again.', 'mfa_expired')
+  const result = await mfa.verify(p.id, code)
+  let profile
+  if (p.id === ENV_ADMIN_ID) profile = { id: ENV_ADMIN_ID, full_name: p.full_name || 'Studio Admin', role: 'admin', email: p.email }
+  else {
+    const { data } = await db.from('profiles').select('*').eq('id', p.id).maybeSingle()
+    profile = data
+  }
+  if (!profile || profile.role !== 'admin') throw fail(403, 'This account no longer has studio access.')
+  db.from('profiles').update({ last_login_at: new Date().toISOString() }).eq('id', profile.id).then(() => {}, () => {})
+  const hours = Number(process.env.MFA_SESSION_HOURS || 72)
+  const token = signToken({ id: profile.id, email: p.email, full_name: profile.full_name, role: 'admin', mfa: true }, hours * 3600)
+  return { ok: true, token, user: { id: profile.id, email: p.email }, profile: decorate({ ...profile, email: p.email }), method: result.method, backup_left: result.backupLeft }
 }

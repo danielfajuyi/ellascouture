@@ -40,6 +40,9 @@ import Products from './pages/admin/Products'
 import Inventory from './pages/admin/Inventory'
 import Finance from './pages/admin/Finance'
 import Inbox from './pages/admin/Inbox'
+import FollowUps from './pages/admin/FollowUps'
+import AuditLog from './pages/admin/AuditLog'
+import Need from './components/Need'
 
 export default function App() {
   return (
@@ -79,20 +82,22 @@ export default function App() {
       <Route path="admin/login" element={<AdminAuth mode="login" />} />
       <Route path="admin/signup" element={<AdminAuth mode="signup" />} />
       <Route path="admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
-        <Route index element={<Dashboard />} />
-        <Route path="orders" element={<Orders />} />
-        <Route path="customers" element={<Customers />} />
-        <Route path="customers/:id" element={<CustomerProfile />} />
+        <Route index element={<Need perm="dashboard"><Dashboard /></Need>} />
+        <Route path="orders" element={<Need perm={['orders', 'orders.assigned']}><Orders /></Need>} />
+        <Route path="customers" element={<Need perm="customers"><Customers /></Need>} />
+        <Route path="customers/:id" element={<Need perm="customers"><CustomerProfile /></Need>} />
         <Route path="clients" element={<Navigate to="/admin/customers" replace />} />
-        <Route path="schedule" element={<Schedule />} />
-        <Route path="invoices" element={<Invoices />} />
-        <Route path="team" element={<Team />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="products" element={<Products />} />
-        <Route path="inventory" element={<Inventory />} />
+        <Route path="schedule" element={<Need perm={['schedule', 'schedule.mine']}><Schedule /></Need>} />
+        <Route path="followups" element={<Need perm="followups"><FollowUps /></Need>} />
+        <Route path="invoices" element={<Need perm="invoices"><Invoices /></Need>} />
+        <Route path="team" element={<Need perm={['team.manage', 'tasks.view', 'tasks.mine']}><Team /></Need>} />
+        <Route path="settings" element={<Need perm="dashboard"><Settings /></Need>} />
+        <Route path="products" element={<Need perm="products.view"><Products /></Need>} />
+        <Route path="inventory" element={<Need perm="inventory.view"><Inventory /></Need>} />
+        <Route path="finance" element={<Need perm="finance"><Finance /></Need>} />
+        <Route path="inbox" element={<Need perm="inbox"><Inbox /></Need>} />
+        <Route path="activity" element={<Need perm="audit"><AuditLog /></Need>} />
         <Route path="tasks" element={<Navigate to="/admin/team" replace />} />
-        <Route path="finance" element={<Finance />} />
-        <Route path="inbox" element={<Inbox />} />
         <Route path="messages" element={<Navigate to="/admin/inbox" replace />} />
       </Route>
     </Routes>

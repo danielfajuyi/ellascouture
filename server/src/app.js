@@ -9,6 +9,9 @@ import paymentRoutes, { webhook } from './routes/payments.js'
 import adminAuthRoutes from './routes/adminAuth.js'
 import adminRoutes from './routes/admin.js'
 import studioRoutes from './routes/studio.js'
+import gateRoutes from './routes/gate.js'
+import staffRoutes from './routes/staff.js'
+import followupRoutes from './routes/followups.js'
 import cronRoutes from './routes/cron.js'
 
 // The Express app, shared by the local server (index.js) and Vercel (api/index.js at the project root).
@@ -31,6 +34,10 @@ app.use('/api/auth', authRoutes)
 app.use('/api', meRoutes)
 app.use('/api', paymentRoutes)
 app.use('/api/admin-auth', adminAuthRoutes)
+// Order matters: the gate checks sign-in, role permissions and writes the audit log before anything else runs.
+app.use('/api/admin', gateRoutes)
+app.use('/api/admin', staffRoutes)
+app.use('/api/admin', followupRoutes)
 app.use('/api/admin', studioRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/cron', cronRoutes)

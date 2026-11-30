@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import Icon from '../../components/ui/Icon'
 import { Sheet } from '../../components/ui/Sheet'
 import { Area, Avatar, Btn, Card, Chip, Empty, Field, Msg, Page, Pickers, Select } from '../../components/ui/kit'
+import RescheduleSheet from '../../components/RescheduleSheet'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { api } from '../../lib/api'
 import { BOOKING_TYPES, SLOTS } from '../../lib/constants'
@@ -14,7 +16,7 @@ const ST = { booked: ['Booked', 't-amber'], confirmed: ['Confirmed', 't-sage'], 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 export default function Schedule() {
-  const toast = useToast(), nav = useNavigate(), [sp, setSp] = useSearchParams()
+  const toast = useToast(), nav = useNavigate(), [sp, setSp] = useSearchParams(), { can } = useAuth(), book = can('schedule'), [moving, setMoving] = useState(null)
   const [month, setMonth] = useState(() => { const d = new Date(); d.setDate(1); return d }), [sel, setSel] = useState(ymd(new Date()))
   const [data, setData] = useState({ bookings: [], due: [], tasks: [] }), [err, setErr] = useState('')
   const days = useMemo(() => { const s = new Date(month); s.setDate(1 - ((s.getDay() + 6) % 7)); return Array.from({ length: 42 }, (_, i) => { const d = new Date(s); d.setDate(s.getDate() + i); return d }) }, [month])
@@ -27,7 +29,7 @@ export default function Schedule() {
   const dayB = by(data.bookings, 'date'), dayO = by(data.due, 'due_date'), dayT = by(data.tasks, 'due_date')
 
   return (
-    <Page kicker="Appointments & deadlines" title="Schedule" actions={<Btn variant="gold" icon="plus" onClick={() => setSp({ new: '1' }, { replace: true })}>Appointment</Btn>}>
+    <Page kicker="Appointments & deadlines" title="Schedule" actions={book && <Btn variant="gold" icon="plus" onClick={() => setSp({ new: '1' }, { replace: true })}>Appointment</Btn>}>
       {err && <Msg>{err}</Msg>}
       <div className="g-main">
         <Card>
@@ -54,14 +56,14 @@ export default function Schedule() {
         </Card>
 
         <Card title={fmtDay(sel)} big>
-          {dayB.length + dayO.length + dayT.length === 0 && <Empty icon="calendar" title="Nothing scheduled" text="A free day. Add an appointment, or enjoy it." action={<Btn size="sm" variant="soft" icon="plus" onClick={() => setSp({ new: '1', d: sel }, { replace: true })}>Book</Btn>} />}
+          {dayB.length + dayO.length + dayT.length === 0 && <Empty icon="calendar" title="Nothing scheduled" text="A free day. Enjoy it." action={book && <Btn size="sm" variant="soft" icon="plus" onClick={() => setSp({ new: '1', d: sel }, { replace: true })}>Book</Btn>} />}
           {dayB.map((b) => (
             <div key={b.id} className="li" style={{ alignItems: 'flex-start' }}>
               <span className="av" style={{ '--c': 'var(--t-plum)', borderRadius: 14 }}><b style={{ fontSize: 12 }}>{b.slot}</b></span>
               <div className="t"><b>{b.name}</b><span>{b.type}</span>{b.notes && <span>“{b.notes}”</span>}
                 <div className="hs wrapx" style={{ '--g': '6px', marginTop: 8 }}><Chip sm tone={ST[b.status]?.[1]}>{ST[b.status]?.[0]}</Chip>
                   {b.status === 'booked' && <Btn size="sm" variant="soft" onClick={() => setStatus(b, 'confirmed')}>Confirm</Btn>}
-                  {['booked', 'confirmed'].includes(b.status) && <><Btn size="sm" variant="ghost" onClick={() => setStatus(b, 'completed')}>Done</Btn><Btn size="sm" variant="ghost" onClick={() => setStatus(b, 'cancelled')}>Cancel</Btn></>}
+                  {['booked', 'confirmed'].includes(b.status) && <><Btn size="sm" variant="ghost" onClick={() => setMoving(b)}>Move</Btn><Btn size="sm" variant="ghost" onClick={() => setStatus(b, 'completed')}>Done</Btn><Btn size="sm" variant="ghost" onClick={() => setStatus(b, 'cancelled')}>Cancel</Btn></>}
                   {b.phone && <a className="bt ghost sm ic" href={waLink(b.phone, `Hello ${b.name?.split(' ')[0]}, confirming your ${b.type} on ${fmtDay(b.date)} at ${b.slot}.`)} target="_blank" rel="noreferrer" aria-label="WhatsApp"><Icon n="whatsapp" /></a>}</div></div>
             </div>
           ))}
@@ -69,7 +71,8 @@ export default function Schedule() {
           {dayT.map((t) => <div key={t.id} className="li"><span className="av" style={{ '--c': 'var(--t-sky)', borderRadius: 14 }}><Icon n="scissors" size={17} /></span><div className="t"><b>{t.title || t.milestone}</b><span>{t.assignee || 'Unassigned'}{t.orders ? ` · ${orderNo(t.orders)}` : ''}</span></div></div>)}
         </Card>
       </div>
-      <NewAppointment open={sp.get('new') === '1'} date={sp.get('d') || sel} booked={data.bookings} onClose={() => setSp({}, { replace: true })} onSaved={(d) => { setSel(d); load() }} />
+      <RescheduleSheet booking={moving} title="Move this appointment" onClose={() => setMoving(null)} onSave={async ({ date, slot }) => { await api(`/admin/bookings/${moving.id}`, { method: 'PATCH', body: { date, slot } }); toast('Appointment moved'); setSel(date); load() }} />
+      {book && <NewAppointment open={sp.get('new') === '1'} date={sp.get('d') || sel} booked={data.bookings} onClose={() => setSp({}, { replace: true })} onSaved={(d) => { setSel(d); load() }} />}
     </Page>
   )
 }

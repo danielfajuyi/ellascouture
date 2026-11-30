@@ -9,26 +9,28 @@ import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 import { useConfig } from '../../context/ConfigContext'
 import { api } from '../../lib/api'
+import MfaSetup from './MfaSetup'
 
 const Ctx = createContext({})
 export const useAdmin = () => useContext(Ctx)
 
+// [label, path, icon, exact?, permission(s) needed]. The server enforces the same rules; this only hides what you cannot use.
 const NAV = [
-  ['Workspace', [['Dashboard', '/admin', 'home', true], ['Orders', '/admin/orders', 'orders'], ['Customers', '/admin/customers', 'users'], ['Schedule', '/admin/schedule', 'calendar']]],
-  ['Studio', [['Inventory', '/admin/inventory', 'box'], ['Products', '/admin/products', 'shirt'], ['Team', '/admin/team', 'team']]],
-  ['Money', [['Invoices', '/admin/invoices', 'receipt'], ['Finance', '/admin/finance', 'wallet']]],
-  ['Connect', [['Inbox', '/admin/inbox', 'inbox'], ['Settings', '/admin/settings', 'settings']]],
+  ['Workspace', [['Dashboard', '/admin', 'home', true, 'dashboard'], ['Orders', '/admin/orders', 'orders', false, ['orders', 'orders.assigned']], ['Customers', '/admin/customers', 'users', false, 'customers'], ['Schedule', '/admin/schedule', 'calendar', false, ['schedule', 'schedule.mine']], ['Follow-ups', '/admin/followups', 'msg', false, 'followups']]],
+  ['Studio', [['Inventory', '/admin/inventory', 'box', false, 'inventory.view'], ['Products', '/admin/products', 'shirt', false, 'products.view'], ['Team', '/admin/team', 'team', false, ['team.manage', 'tasks.view', 'tasks.mine']]]],
+  ['Money', [['Invoices', '/admin/invoices', 'receipt', false, 'invoices'], ['Finance', '/admin/finance', 'wallet', false, 'finance']]],
+  ['Connect', [['Inbox', '/admin/inbox', 'inbox', false, 'inbox'], ['Activity', '/admin/activity', 'sparkle', false, 'audit'], ['Settings', '/admin/settings', 'settings', false, 'dashboard']]],
 ]
-const DOCK = [['Home', '/admin', 'home', true], ['Orders', '/admin/orders', 'orders']]
-const DOCK2 = [['Customers', '/admin/customers', 'users']]
 
 export default function AdminLayout() {
-  const { profile, signOut } = useAuth()
+  const { profile, signOut, can, staff } = useAuth()
+  const allowed = (p) => [].concat(p).some((x) => can(x))
   const { theme, toggle } = useTheme()
   const { business } = useConfig()
   const nav = useNavigate(), loc = useLocation()
   const [pal, setPal] = useState(false), [more, setMore] = useState(false), [bell, setBell] = useState(false), [quick, setQuick] = useState(false)
-  const [alerts, setAlerts] = useState([]), [setup, setSetup] = useState(null), [scrolled, setScrolled] = useState(false)
+  const [alerts, setAlerts] = useState([]), [setup, setSetup] = useState(null), [scrolled, setScrolled] = useState(false), [sec, setSec] = useState(null)
+  useEffect(() => { api('/admin/security/status').then(setSec).catch((e) => e.code === 'mfa_setup_required' && setSec({ required: true, enabled: false })) }, [])
 
   useEffect(() => { document.body.classList.remove('is-site'); document.documentElement.style.scrollBehavior = 'auto' }, [])
   const loadAlerts = useCallback(() => api('/admin/alerts').then(setAlerts).catch(() => {}), [])
@@ -41,20 +43,24 @@ export default function AdminLayout() {
   }, [])
 
   const reqCount = parseInt(alerts.find((a) => a.id === 'req')?.title) || 0
+  const fuCount = parseInt(alerts.find((a) => a.id === 'fu')?.title) || 0
+  const navs = NAV.map(([sec, links]) => [sec, links.filter((l) => allowed(l[4]))]).filter(([, links]) => links.length)
+  const flat = navs.flatMap(([, l]) => l)
+  const canCreate = can('orders') || can('customers') || can('schedule')
   const go = (to) => nav(to)
   const actions = useMemo(() => [
-    { icon: 'plus', label: 'New order', run: () => go('/admin/orders?new=1') },
-    { icon: 'user', label: 'New customer', run: () => go('/admin/customers?new=1') },
-    { icon: 'calendar', label: 'Book an appointment', run: () => go('/admin/schedule?new=1') },
-    { icon: 'wallet', label: 'Record an expense', run: () => go('/admin/finance?new=1') },
-    ...NAV.flatMap(([, l]) => l).map(([t, to, ic]) => ({ icon: ic, label: `Go to ${t}`, hint: '', run: () => go(to) })),
+    ...(can('orders') ? [{ icon: 'plus', label: 'New order', run: () => go('/admin/orders?new=1') }] : []),
+    ...(can('customers') ? [{ icon: 'user', label: 'New customer', run: () => go('/admin/customers?new=1') }] : []),
+    ...(can('schedule') ? [{ icon: 'calendar', label: 'Book an appointment', run: () => go('/admin/schedule?new=1') }] : []),
+    ...(can('finance') ? [{ icon: 'wallet', label: 'Record an expense', run: () => go('/admin/finance?new=1') }] : []),
+    ...flat.map(([t, to, ic]) => ({ icon: ic, label: `Go to ${t}`, hint: '', run: () => go(to) })),
     { icon: theme === 'dark' ? 'sun' : 'moon', label: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', run: toggle },
-  ], [theme])
+  ], [theme, staff])
   const ctx = { alerts, reload: loadAlerts, openPalette: () => setPal(true), setup }
 
   const Link = ({ t, to, ic, end }) => (
     <NavLink to={to} end={end} className={({ isActive }) => cx('rail-link', isActive && 'on')} title={t}>
-      <Icon n={ic} /><span>{t}</span>{t === 'Orders' && reqCount > 0 && <b className="rbadge">{reqCount}</b>}
+      <Icon n={ic} /><span>{t === 'Team' && staff === 'tailor' ? 'My tasks' : t}</span>{t === 'Orders' && reqCount > 0 && can('orders') && <b className="rbadge">{reqCount}</b>}{t === 'Follow-ups' && fuCount > 0 && <b className="rbadge">{fuCount}</b>}
     </NavLink>
   )
 
@@ -63,9 +69,9 @@ export default function AdminLayout() {
       <div className="shell">
         <aside className="rail">
           <div className="rail-brand"><img src={business.logo || '/logo.png'} alt="" /><div><b style={{ font: "italic 400 22px var(--serif)" }}>Ella’s</b><small>Studio</small></div></div>
-          {NAV.map(([sec, links]) => (<div key={sec}><div className="rail-sec">{sec}</div>{links.map(([t, to, ic, end]) => <Link key={to} t={t} to={to} ic={ic} end={end} />)}</div>))}
+          {navs.map(([sec, links]) => (<div key={sec}><div className="rail-sec">{sec}</div>{links.map(([t, to, ic, end]) => <Link key={to} t={t} to={to} ic={ic} end={end} />)}</div>))}
           <div className="rail-foot">
-            <div className="me-card"><Avatar name={profile?.full_name || 'Admin'} /><div className="ellip"><b className="ellip">{profile?.full_name || 'Studio admin'}</b><span>Administrator</span></div></div>
+            <div className="me-card"><Avatar name={profile?.full_name || 'Admin'} /><div className="ellip"><b className="ellip">{profile?.full_name || 'Studio admin'}</b><span>{{ owner: 'Owner', frontdesk: 'Front desk', tailor: 'Tailor' }[staff] || 'Staff'}</span></div></div>
             <NavLink to="/" className="rail-link" title="View website"><Icon n="globe" /><span>View website</span></NavLink>
           </div>
         </aside>
@@ -76,28 +82,30 @@ export default function AdminLayout() {
             <span className="sp hide-m" />
             <button className="icon-bt" onClick={toggle} aria-label="Toggle theme"><Icon n={theme === 'dark' ? 'sun' : 'moon'} /></button>
             <button className="icon-bt" onClick={() => setBell(true)} aria-label="Alerts"><Icon n="bell" />{alerts.length > 0 && <i className="pip" />}</button>
-            <Menu align="right" trigger={<Btn variant="gold" icon="plus" className="hide-m">New</Btn>} items={[
-              { icon: 'orders', label: 'New order', onClick: () => go('/admin/orders?new=1') }, { icon: 'user', label: 'New customer', onClick: () => go('/admin/customers?new=1') },
-              { icon: 'calendar', label: 'Appointment', onClick: () => go('/admin/schedule?new=1') }, { icon: 'wallet', label: 'Expense', onClick: () => go('/admin/finance?new=1') }]} />
+            {canCreate && <Menu align="right" trigger={<Btn variant="gold" icon="plus" className="hide-m">New</Btn>} items={[
+              ...(can('orders') ? [{ icon: 'orders', label: 'New order', onClick: () => go('/admin/orders?new=1') }] : []), ...(can('customers') ? [{ icon: 'user', label: 'New customer', onClick: () => go('/admin/customers?new=1') }] : []),
+              ...(can('schedule') ? [{ icon: 'calendar', label: 'Appointment', onClick: () => go('/admin/schedule?new=1') }] : []), ...(can('finance') ? [{ icon: 'wallet', label: 'Expense', onClick: () => go('/admin/finance?new=1') }] : [])]} />}
             <button className="icon-bt show-m" onClick={signOut} aria-label="Sign out"><Icon n="logout" /></button>
           </div>
           {setup && !setup.ok && (
             <div style={{ padding: '0 clamp(16px,2.6vw,36px)' }}><Banner tone="amber" icon="alert" title="One-time setup needed.">Run <b>server/supabase/migration_v4.sql</b> in the Supabase SQL editor to switch on: {setup.missing.join(', ')}.</Banner></div>
           )}
-          <Ctx.Provider value={ctx}><Outlet /></Ctx.Provider>
+          {sec?.required && !sec?.enabled
+            ? <div className="page" style={{ maxWidth: 720 }}><header className="pg-head"><div><p className="pg-kick">One more step</p><h1 className="pg-title">Secure your account</h1></div></header><MfaSetup forced onChange={() => api('/admin/security/status').then(setSec)} /></div>
+            : <Ctx.Provider value={ctx}><Outlet /></Ctx.Provider>}
         </div>
       </div>
 
       <nav className="dock" aria-label="Main">
-        {DOCK.map(([t, to, ic, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('dock-i', isActive && 'on')}><Icon n={ic} />{t}{t === 'Orders' && reqCount > 0 && <i className="pip" />}</NavLink>)}
-        <button className="dock-fab" onClick={() => setQuick(true)} aria-label="Create"><Icon n="plus" /></button>
-        {DOCK2.map(([t, to, ic]) => <NavLink key={to} to={to} className={({ isActive }) => cx('dock-i', isActive && 'on')}><Icon n={ic} />{t}</NavLink>)}
-        <button className={cx('dock-i', more && 'on')} onClick={() => setMore(true)}><Icon n="dots" />More</button>
+        {flat.filter((l) => ['/admin', '/admin/orders'].includes(l[1])).map(([t, to, ic, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('dock-i', isActive && 'on')}><Icon n={ic} />{t === 'Dashboard' ? 'Home' : t}{t === 'Orders' && reqCount > 0 && can('orders') && <i className="pip" />}</NavLink>)}
+        {canCreate && <button className="dock-fab" onClick={() => setQuick(true)} aria-label="Create"><Icon n="plus" /></button>}
+        {flat.filter((l) => l[1] === '/admin/customers' || (!can('customers') && l[1] === '/admin/schedule')).slice(0, 1).map(([t, to, ic]) => <NavLink key={to} to={to} className={({ isActive }) => cx('dock-i', isActive && 'on')}><Icon n={ic} />{t}</NavLink>)}
+        <button className={cx('dock-i', more && 'on')} onClick={() => setMore(true)}><Icon n="dots" />More{fuCount > 0 && <i className="pip" />}</button>
       </nav>
 
       <Sheet open={more} onClose={() => setMore(false)} title="Menu" sub={profile?.full_name}>
         <div className="vs" style={{ '--g': '4px' }}>
-          {NAV.flatMap(([, l]) => l).map(([t, to, ic]) => <NavLink key={to} to={to} end={to === '/admin'} className={({ isActive }) => cx('rail-link', isActive && 'on')}><Icon n={ic} /><span style={{ display: 'inline' }}>{t}</span></NavLink>)}
+          {flat.map(([t, to, ic]) => <NavLink key={to} to={to} end={to === '/admin'} className={({ isActive }) => cx('rail-link', isActive && 'on')}><Icon n={ic} /><span style={{ display: 'inline' }}>{t}</span></NavLink>)}
           <NavLink to="/" className="rail-link"><Icon n="globe" /><span style={{ display: 'inline' }}>View website</span></NavLink>
           <button className="rail-link" style={{ border: 0, background: 'none', cursor: 'pointer' }} onClick={toggle}><Icon n={theme === 'dark' ? 'sun' : 'moon'} /><span style={{ display: 'inline' }}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span></button>
           <button className="rail-link" style={{ border: 0, background: 'none', cursor: 'pointer', color: 'var(--t-rose)' }} onClick={signOut}><Icon n="logout" /><span style={{ display: 'inline' }}>Sign out</span></button>
@@ -105,7 +113,7 @@ export default function AdminLayout() {
       </Sheet>
       <Sheet open={quick} onClose={() => setQuick(false)} title="Create" sub="What would you like to add?">
         <div className="vs">
-          {[['orders', 'New order', 'For a walk-in or existing customer', '/admin/orders?new=1'], ['user', 'New customer', 'Save contact details and measurements', '/admin/customers?new=1'], ['calendar', 'Appointment', 'Book a consultation or fitting', '/admin/schedule?new=1'], ['wallet', 'Expense', 'Record money going out', '/admin/finance?new=1']].map(([ic, t, d, to]) => (
+          {[['orders', 'New order', 'For a walk-in or existing customer', '/admin/orders?new=1', 'orders'], ['user', 'New customer', 'Save contact details and measurements', '/admin/customers?new=1', 'customers'], ['calendar', 'Appointment', 'Book a consultation or fitting', '/admin/schedule?new=1', 'schedule'], ['wallet', 'Expense', 'Record money going out', '/admin/finance?new=1', 'finance']].filter((x) => can(x[4])).map(([ic, t, d, to]) => (
             <button key={t} className="card flat opt" style={{ padding: 14, textAlign: 'left', cursor: 'pointer', border: '1px solid var(--line)', color: 'inherit', borderRadius: 18 }} onClick={() => go(to)}><span className="ic"><Icon n={ic} /></span><span><b>{t}</b><span>{d}</span></span></button>
           ))}
         </div>

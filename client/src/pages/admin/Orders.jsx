@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Menu } from '../../components/ui/Sheet'
 import { fireConfetti } from '../../components/ui/Confetti'
 import { Avatar, Banner, Btn, Empty, FChips, Loading, Page, SearchBox, Seg } from '../../components/ui/kit'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { api } from '../../lib/api'
 import { STAGES } from '../../lib/constants'
@@ -23,7 +24,8 @@ const FILTERS = {
 }
 
 export default function Orders() {
-  const toast = useToast(), team = useTeam()
+  const toast = useToast(), team = useTeam(), { can } = useAuth(), full = can('orders')
+  const FKEYS = full ? Object.keys(FILTERS) : ['all', 'progress', 'ready', 'due', 'rush'] // no money filters for a tailor
   const [sp, setSp] = useSearchParams()
   const [orders, setOrders] = useState(null), [mats, setMats] = useState([]), [err, setErr] = useState('')
   const [scope, setScope] = useState('active'), [f, setF] = useState(FILTERS[sp.get('f')] ? sp.get('f') : 'all'), [q, setQ] = useState('')
@@ -38,7 +40,7 @@ export default function Orders() {
 
   const base = useMemo(() => (orders || []).filter((o) => scope === 'all' || (scope === 'active' ? isActive(o) : !isActive(o))), [orders, scope])
   const shown = useMemo(() => base.filter(FILTERS[f][1]).filter((o) => !q || `${orderNo(o)} ${o.profiles?.full_name || ''} ${orderTitle(o)}`.toLowerCase().includes(q.toLowerCase())), [base, f, q])
-  const counts = useMemo(() => Object.fromEntries(Object.entries(FILTERS).map(([k, [, fn]]) => [k, base.filter(fn).length])), [base])
+  const counts = useMemo(() => Object.fromEntries(Object.entries(FILTERS).filter(([k]) => FKEYS.includes(k)).map(([k, [, fn]]) => [k, base.filter(fn).length])), [base])
   const open = orders?.find((o) => o.id === openId)
 
   async function moveStage(o, stage) {
@@ -55,15 +57,15 @@ export default function Orders() {
   const exportCsv = () => downloadCsv('orders.csv', [['Order', 'Customer', 'Piece', 'Total', 'Paid', 'Balance', 'Stage', 'Status', 'Due'], ...shown.map((o) => [orderNo(o), o.profiles?.full_name, orderTitle(o), o.total_ngn, o.paid_ngn, balance(o), o.stage, o.status, o.due_date])])
 
   return (
-    <Page kicker="Orders & bespoke requests" title="Orders" sub={orders ? `${base.length} order${base.length === 1 ? '' : 's'} · ${naira(base.reduce((s, o) => s + balance(o), 0))} outstanding` : ' '}
-      actions={<><Btn variant="ghost" icon="download" onClick={exportCsv} className="hide-m">Export</Btn><Btn variant="gold" icon="plus" onClick={() => setParam('new', '1')}>New order</Btn></>}>
+    <Page kicker="Orders & bespoke requests" title="Orders" sub={orders ? `${base.length} order${base.length === 1 ? '' : 's'}${full ? ` · ${naira(base.reduce((s, o) => s + balance(o), 0))} outstanding` : ''}` : ' '}
+      actions={full && <><Btn variant="ghost" icon="download" onClick={exportCsv} className="hide-m">Export</Btn><Btn variant="gold" icon="plus" onClick={() => setParam('new', '1')}>New order</Btn></>}>
       {err && <Banner tone="rose" icon="alert" title="Couldn’t load orders.">{err}</Banner>}
       <div className="hs wrapx" style={{ marginBottom: 14, '--g': '12px' }}>
         <Seg id="scope" value={scope} onChange={setScope} items={[['active', 'Active'], ['archived', 'Archived'], ['all', 'All']]} />
         <div className="sp" style={{ minWidth: 220 }}><SearchBox value={q} onChange={setQ} placeholder="Search order, customer or piece" /></div>
         <Seg id="view" value={view} onChange={setView} items={[['cards', '', 'grid', 'Card view'], ['board', '', 'board', 'Board view'], ['table', '', 'list', 'Table view']]} />
       </div>
-      <FChips value={f} onChange={(k) => { setF(k); setParam('f', k === 'all' ? '' : k) }} items={Object.entries(FILTERS).map(([k, [l]]) => [k, l, counts[k]])} />
+      <FChips value={f} onChange={(k) => { setF(k); setParam('f', k === 'all' ? '' : k) }} items={Object.entries(FILTERS).filter(([k]) => FKEYS.includes(k)).map(([k, [l]]) => [k, l, counts[k]])} />
       <div style={{ height: 16 }} />
 
       {!orders ? <Loading rows={3} h={170} /> : shown.length === 0 ? (
@@ -86,11 +88,11 @@ export default function Orders() {
       ) : (
         <div className="card scrollx" style={{ padding: '18px 0' }}>
           <table className="tbl2">
-            <thead><tr><th>Order</th><th>Customer</th><th>Piece</th><th className="r">Total</th><th className="r">Balance</th><th>Stage</th><th>Due</th><th>Status</th></tr></thead>
+            <thead><tr><th>Order</th><th>Customer</th><th>Piece</th>{full && <><th className="r">Total</th><th className="r">Balance</th></>}<th>Stage</th><th>Due</th><th>Status</th></tr></thead>
             <tbody>{shown.map((o) => (
               <tr key={o.id} className="click" onClick={() => setParam('o', o.id)}>
                 <td><b>{orderNo(o)}</b></td><td><div className="hs"><Avatar name={o.profiles?.full_name} size="sm" />{o.profiles?.full_name || '—'}</div></td><td>{orderTitle(o)}</td>
-                <td className="r num">{o.total_ngn ? naira(o.total_ngn) : '—'}</td><td className="r num" style={{ color: balance(o) > 0 ? 'var(--t-rose)' : undefined }}>{o.total_ngn ? naira(balance(o)) : '—'}</td>
+                {full && <><td className="r num">{o.total_ngn ? naira(o.total_ngn) : '—'}</td><td className="r num" style={{ color: balance(o) > 0 ? 'var(--t-rose)' : undefined }}>{o.total_ngn ? naira(balance(o)) : '—'}</td></>}
                 <td>{o.stage}</td><td><DueChip o={o} /></td><td><OrderChips o={o} sm /></td>
               </tr>))}</tbody>
           </table>
@@ -98,7 +100,7 @@ export default function Orders() {
       )}
 
       {open && <OrderDrawer order={open} mats={mats} team={team} reload={load} onClose={() => setParam('o', '')} onDeleted={() => { setParam('o', ''); load() }} />}
-      <NewOrder open={showNew} onClose={() => setParam('new', '')} onCreated={(o) => { load(); setParam('o', o.id); setParam('new', '') }} />
+      {full && <NewOrder open={showNew} onClose={() => setParam('new', '')} onCreated={(o) => { load(); setParam('o', o.id); setParam('new', '') }} />}
     </Page>
   )
 }

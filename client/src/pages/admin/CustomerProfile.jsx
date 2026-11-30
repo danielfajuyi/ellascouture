@@ -4,6 +4,7 @@ import Icon from '../../components/ui/Icon'
 import BodyMap from '../../components/ui/BodyMap'
 import { Sheet } from '../../components/ui/Sheet'
 import { Area, Avatar, Btn, Card, Chip, Empty, Field, Loading, Msg, Page, Pickers, Select, Seg, Stat, TabBar } from '../../components/ui/kit'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { api, uploadMedia } from '../../lib/api'
 import { TAGS, fieldLabel } from '../../lib/constants'
@@ -18,7 +19,9 @@ import OrderDrawer from './OrderDrawer'
 import { useTeam } from './parts'
 
 export default function CustomerProfile() {
-  const { id } = useParams(), nav = useNavigate(), toast = useToast(), team = useTeam()
+  const { id } = useParams(), nav = useNavigate(), toast = useToast(), team = useTeam(), { can } = useAuth()
+  const [history, setHistory] = useState([])
+  useEffect(() => { if (can('followups')) api(`/admin/followups/history?client_id=${id}`).then(setHistory).catch(() => {}) }, [id])
   const [c, setC] = useState(null), [err, setErr] = useState(''), [tab, setTab] = useState('overview')
   const [unit, setUnit] = useUnit(), fields = useMeasureFields()
   const [sel, setSel] = useState(null), [active, setActive] = useState(null)
@@ -79,6 +82,7 @@ export default function CustomerProfile() {
           <Card title="Recent orders" big>{orders.length === 0 ? <Empty icon="orders" title="No orders yet" action={<Btn variant="gold" icon="plus" onClick={() => setNewOrder(true)}>Create order</Btn>} /> : <div className="vs">{orders.slice(0, 3).map((x) => <OrderCard key={x.id} o={x} onOpen={() => setOpenOrder(x.id)} />)}</div>}</Card>
           <div className="vs" style={{ '--g': '16px' }}>
             <Card title="Latest fit" big action={<button className="link" onClick={() => setTab('measure')}>Open</button>}>{cur ? <><div className="mchips">{filled(cur.values).slice(0, 8).map(([k, v]) => <span className="mchip" key={k}><span>{k}</span><b>{showVal(v, unit)}</b></span>)}</div><p className="mute" style={{ fontSize: 12.5, marginTop: 10 }}>Taken {ago(cur.created_at)}{cur.taken_by ? ` by ${cur.taken_by}` : ''}</p></> : <p className="mute">No measurements yet.</p>}</Card>
+            {can('followups') && <Card title="Messages sent" big>{history.length === 0 ? <p className="mute">No follow-ups sent yet.</p> : history.slice(0, 5).map((h) => <div key={h.id} className="kv2"><span style={{ textTransform: 'capitalize' }}>{h.kind.replace('_', ' ')} · {h.channel}</span><span>{ago(h.created_at)}{h.sent_by_name ? ` · ${h.sent_by_name}` : ''}</span></div>)}</Card>}
             <Card title="Appointments" big>{c.fittings?.length ? c.fittings.slice(0, 4).map((b) => <div key={b.id} className="kv2"><span>{b.type}</span><span>{fmtDate(b.date, { day: 'numeric', month: 'short' })} · {b.slot}</span></div>) : <p className="mute">None booked.</p>}</Card>
           </div>
         </div>
@@ -133,13 +137,13 @@ export default function CustomerProfile() {
 }
 
 function EditCustomer({ open, onClose, c, onSaved, onDeleted }) {
-  const toast = useToast(), [f, setF] = useState({}), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const toast = useToast(), { can } = useAuth(), [f, setF] = useState({}), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   useEffect(() => { if (open) setF({ full_name: c.full_name || '', phone: c.phone || '', gender: c.gender || '', birthday: c.birthday || '', address: c.address || '', tags: c.tags || [], notes: c.notes || '' }) }, [open])
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const save = async () => { setBusy(true); setErr(''); try { await api(`/admin/clients/${c.id}`, { method: 'PATCH', body: f }); toast('Saved'); onSaved(); onClose() } catch (e) { setErr(e.message) } setBusy(false) }
   const del = async () => { if (!confirm(`Delete ${c.full_name}? Their orders and measurements are removed too.`)) return; try { await api(`/admin/clients/${c.id}`, { method: 'DELETE' }); toast('Customer deleted'); onDeleted() } catch (e) { setErr(e.message) } }
   return (
-    <Sheet open={open} onClose={onClose} title="Edit customer" foot={<><Btn variant="dng" onClick={del} style={{ marginRight: 'auto' }}>Delete</Btn><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn variant="gold" busy={busy} onClick={save}>Save</Btn></>}>
+    <Sheet open={open} onClose={onClose} title="Edit customer" foot={<>{can('customers.delete') && <Btn variant="dng" onClick={del} style={{ marginRight: 'auto' }}>Delete</Btn>}<Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn variant="gold" busy={busy} onClick={save}>Save</Btn></>}>
       <div className="vs" style={{ '--g': '14px' }}>
         <Field label="Full name" value={f.full_name || ''} onChange={set('full_name')} />
         <div className="fgrid c2"><Field label="Phone" value={f.phone || ''} onChange={set('phone')} /><Field label="Birthday" type="date" value={f.birthday || ''} onChange={set('birthday')} /></div>

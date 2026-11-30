@@ -37,3 +37,6 @@ export function downloadIcs(name, { title, date, time = '10:00', minutes = 60, l
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = name; a.click()
 }
 export const waLink = (phone, text = '') => `https://wa.me/${String(phone || '').replace(/\D/g, '').replace(/^0/, '234')}${text ? `?text=${encodeURIComponent(text)}` : ''}`
+export const phoneDigits = (phone) => String(phone || '').replace(/\D/g, '').replace(/^0/, '234')
+// Opens the phone's messaging app with the number and text filled in (works on Android and iPhone).
+export const smsLink = (phone, text = '') => `sms:+${phoneDigits(phone)}?&body=${encodeURIComponent(text)}`

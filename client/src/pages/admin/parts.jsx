@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/ui/Icon'
 import { Avatar, Chip, PayBar, Select, cx } from '../../components/ui/kit'
+import { useAuth } from '../../context/AuthContext'
 import { api } from '../../lib/api'
 import { naira } from '../../lib/format'
 import { balance, dueInfo, orderNo, orderTitle, payState, statusChip } from '../../lib/orders'
@@ -8,8 +9,8 @@ import { balance, dueInfo, orderNo, orderTitle, payState, statusChip } from '../
 export const DueChip = ({ o }) => { const d = dueInfo(o); return d ? <span className={cx('due', d.tone)} style={{ '--c': undefined }}><Icon n="clock" />{d.label}</span> : null }
 
 export function OrderChips({ o, sm }) {
-  const p = payState(o), s = statusChip(o)
-  return <>{o.status !== 'cancelled' && <Chip sm={sm} tone={p.tone}>{p.label}</Chip>}<Chip sm={sm} tone={s.tone} dot>{s.label}</Chip></>
+  const { can } = useAuth(), p = payState(o), s = statusChip(o)
+  return <>{o.status !== 'cancelled' && can('orders') && <Chip sm={sm} tone={p.tone}>{p.label}</Chip>}<Chip sm={sm} tone={s.tone} dot>{s.label}</Chip></>
 }
 
 // The order card used on the Orders page, dashboard and customer profile.

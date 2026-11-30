@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../../components/ui/Icon'
 import { Sheet } from '../../components/ui/Sheet'
 import { Area, Btn, Card, Chip, Empty, Field, Loading, Msg, Page, Switch } from '../../components/ui/kit'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { api, uploadImage } from '../../lib/api'
 import { naira } from '../../lib/format'
@@ -10,10 +11,10 @@ const blank = { name: '', slug: '', category: '', description: '', price_ngn: ''
 const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 export default function Products() {
-  const toast = useToast(), [list, setList] = useState(null), [mats, setMats] = useState([]), [edit, setEdit] = useState(null), [busy, setBusy] = useState(false)
+  const { can } = useAuth(), edits = can('products.edit'), toast = useToast(), [list, setList] = useState(null), [mats, setMats] = useState([]), [edit, setEdit] = useState(null), [busy, setBusy] = useState(false)
   const load = () => api('/admin/products').then(setList)
   useEffect(() => { load(); api('/admin/materials').then(setMats) }, [])
-  const open = (p) => setEdit(p ? { ...p, price_ngn: p.price_ngn ?? '', bom: (p.product_materials || []).map((b) => ({ material_id: b.material_id, qty: b.qty })), sizes: p.sizes || [] } : { ...blank })
+  const open = (p) => edits && setEdit(p ? { ...p, price_ngn: p.price_ngn ?? '', bom: (p.product_materials || []).map((b) => ({ material_id: b.material_id, qty: b.qty })), sizes: p.sizes || [] } : { ...blank })
   const upload = async (e) => { setBusy(true); try { const urls = []; for (const f of e.target.files) urls.push(await uploadImage(f)); setEdit((x) => ({ ...x, images: [...(x.images || []), ...urls] })) } catch (er) { setEdit((x) => ({ ...x, err: er.message })) } setBusy(false) }
   const save = async () => {
     setBusy(true)
@@ -27,10 +28,10 @@ export default function Products() {
   }
   const del = async () => { if (!confirm(`Delete ${edit.name}?`)) return; try { await api(`/admin/products/${edit.id}`, { method: 'DELETE' }); setEdit(null); load() } catch (e) { setEdit({ ...edit, err: e.message }) } }
   return (
-    <Page kicker="Ready-to-wear catalogue" title="Products" sub="What customers see in the shop. Add a bill of materials so stock deducts automatically." actions={<Btn variant="gold" icon="plus" onClick={() => open()}>Add product</Btn>}>
+    <Page kicker="Ready-to-wear catalogue" title="Products" sub="What customers see in the shop. Add a bill of materials so stock deducts automatically." actions={edits && <Btn variant="gold" icon="plus" onClick={() => open()}>Add product</Btn>}>
       {!list ? <Loading rows={2} h={220} /> : list.length === 0 ? <Empty icon="shirt" title="No products yet" text="Add your first piece to the shop." action={<Btn variant="gold" icon="plus" onClick={() => open()}>Add product</Btn>} /> : (
         <div className="g3" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(250px,1fr))' }}>{list.map((p) => (
-          <Card key={p.id} pad={false} className="hover" onClick={() => open(p)}>
+          <Card key={p.id} pad={false} className={edits ? 'hover' : ''} onClick={() => open(p)}>
             <div className="cl-art" style={{ borderRadius: '20px 20px 0 0', aspectRatio: '4/4.4' }}>{p.images?.[0] ? <img src={p.images[0]} alt="" /> : <div style={{ display: 'grid', placeItems: 'center', height: '100%', color: 'var(--gold)' }}><Icon n="shirt" size={44} /></div>}</div>
             <div style={{ padding: 16 }}><div className="hs"><b className="sp ellip">{p.name}</b>{!p.in_stock && <Chip sm tone="t-rose">Sold out</Chip>}</div><div className="hs" style={{ marginTop: 4 }}><span className="mute sp">{p.category || 'Uncategorised'}</span><b className="num">{naira(p.price_ngn)}</b></div></div>
           </Card>))}</div>

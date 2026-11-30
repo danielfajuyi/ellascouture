@@ -15,6 +15,7 @@ export default function AuthCallback() {
     const q = new URLSearchParams(window.location.search)
     const err = h.get('error_description') || q.get('error_description') || q.get('error')
     if (err) return setProblem(decodeURIComponent(err.replace(/\+/g, ' ')))
+    if (q.get('mfa')) { window.history.replaceState(null, '', window.location.pathname); return nav('/admin/login', { state: { mfa: q.get('mfa') }, replace: true }) }
     const token = h.get('access_token') || q.get('access_token') || q.get('token')
     if (!token) return setProblem('Google did not return a sign-in. Please try again.')
     setSession(token, h.get('refresh_token') || q.get('refresh_token'))

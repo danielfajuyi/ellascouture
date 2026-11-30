@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { forwardRef, useEffect, useId, useRef, useState } from 'react'
 import { animate, motion, useInView } from 'framer-motion'
 import Icon from './Icon'
 import { initials, naira } from '../../lib/format'
@@ -60,16 +60,16 @@ export function Pickers({ items, value, onChange, multi }) {
 }
 
 /* ---------- fields ---------- */
-export function Field({ label, hint, bad, affix, className, children, ...p }) {
+export const Field = forwardRef(function Field({ label, hint, bad, affix, className, children, ...p }, ref) {
   return (
     <div className={cx('fl', bad && 'bad', className)} style={p.style}>
-      <input placeholder=" " {...p} style={undefined} />
+      <input ref={ref} placeholder=" " {...p} style={undefined} />
       <label>{label}</label>
       {affix && <span className="affix">{affix}</span>}
       {hint && <div className="hint">{hint}</div>}
     </div>
   )
-}
+})
 export const Area = ({ label, hint, ...p }) => <div className="fl"><textarea placeholder=" " {...p} /><label>{label}</label>{hint && <div className="hint">{hint}</div>}</div>
 export const Select = ({ label, children, hint, ...p }) => <div className="fl sel"><select {...p}>{children}</select><label>{label}</label>{hint && <div className="hint">{hint}</div>}</div>
 export function SearchBox({ value, onChange, placeholder = 'Search…', autoFocus }) {
@@ -103,7 +103,7 @@ export function Loading({ rows = 3, h = 84 }) { return <div className="vs">{Arra
 export function Empty({ icon = 'sparkle', title, text, action }) {
   return (
     <div className="empty">
-      <svg className="art" viewBox="0 0 96 96" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><circle cx="48" cy="48" r="38" strokeDasharray="3 6" /><circle cx="48" cy="48" r="26" opacity=".5" /><g transform="translate(30 30) scale(1.5)"><Icon n={icon} /></g></svg>
+      <svg className="art" viewBox="0 0 96 96" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><circle cx="48" cy="48" r="38" strokeDasharray="3 6" /><circle cx="48" cy="48" r="26" opacity=".5" /><g transform="translate(30 30) scale(1.5)"><Icon n={icon} size={24} /></g></svg>
       <h4>{title}</h4>{text && <p>{text}</p>}{action}
     </div>
   )

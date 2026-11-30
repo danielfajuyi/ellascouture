@@ -6,6 +6,7 @@ import { sendSms, sendWhatsApp, normalizePhone } from '../lib/messaging.js'
 import { notifyPhone } from '../lib/notify.js'
 import { addEvent, tell } from '../lib/inbox.js'
 import { orderCode, cleanItems } from '../lib/invoice.js'
+import { assertOrderAccess, myNames, redactOrder } from '../lib/scope.js'
 
 const r = Router()
 r.use(requireAdmin)
@@ -42,14 +43,24 @@ r.get('/stats', wrap(async (_req, res) => {
 }))
 
 // ---- Orders
-r.get('/orders', wrap(async (_req, res) => {
-  const withMedia = await db.from('orders').select('*, profiles(full_name, phone, email), products(name), fitting_media(*)').order('created_at', { ascending: false })
-  if (!withMedia.error) return res.json(withMedia.data || [])
-  const fallback = await db.from('orders').select('*, profiles(full_name, phone, email), products(name)').order('created_at', { ascending: false })
-  res.json(must(fallback))
+r.get('/orders', wrap(async (req, res) => {
+  const tailor = req.staff === 'tailor'
+  const build = (cols) => { let q = db.from('orders').select(cols).order('created_at', { ascending: false }); if (tailor) q = q.in('assigned_to', names); return q }
+  const names = tailor ? await myNames(req) : []
+  if (tailor && !names.length) return res.json([])
+  let r1 = await build('*, profiles(full_name, phone, email), products(name), fitting_media(*)')
+  if (r1.error) r1 = await build('*, profiles(full_name, phone, email), products(name)') // older databases without fitting_media
+  const rows = must(r1)
+  if (!tailor) return res.json(rows)
+  // A tailor gets what they need to make the piece: design, measurements, notes. No prices, payments or contact details.
+  const { data: fits } = await db.from('measurement_profiles').select('client_id,values,created_at').in('client_id', [...new Set(rows.map((o) => o.client_id))]).order('created_at', { ascending: false })
+  const latest = {}
+  for (const f of fits || []) if (!latest[f.client_id]) latest[f.client_id] = f.values
+  res.json(rows.map((o) => ({ ...redactOrder(o), fit: latest[o.client_id] || null })))
 }))
 r.patch('/orders/:id', wrap(async (req, res) => {
   const patch = pick(req.body, ['stage', 'status', 'due_date', 'assigned_to', 'total_ngn', 'items', 'internal_notes', 'archived', 'priority', 'delivered_on', 'details'])
+  if (req.staff === 'tailor') { await assertOrderAccess(req, req.params.id); for (const k of Object.keys(patch)) if (k !== 'stage') delete patch[k] }
   for (const k of ['due_date', 'delivered_on']) if (patch[k] === '') patch[k] = null
   if (patch.assigned_to === '') patch.assigned_to = null
   if (patch.items !== undefined) {
@@ -83,7 +94,7 @@ r.patch('/orders/:id', wrap(async (req, res) => {
       template: process.env.WHATSAPP_STAGE_TEMPLATE, params: [name, piece, patch.stage],
     })
   }
-  res.json({ ...updated, notified })
+  res.json(req.staff === 'tailor' ? redactOrder({ ...updated, notified }) : { ...updated, notified })
 }))
 // Confirm: deduct materials atomically. If none are given, a product's bill of materials is used.
 r.post('/orders/:id/confirm', wrap(async (req, res) => {
@@ -97,6 +108,7 @@ r.post('/orders/:id/confirm', wrap(async (req, res) => {
   res.json({ ok: true, deducted: items.length })
 }))
 r.post('/orders/:id/media', wrap(async (req, res) => {
+  await assertOrderAccess(req, req.params.id)
   const { url, kind, caption } = req.body || {}
   if (!url) return bad(res, 'Missing file')
   const row = must(await db.from('fitting_media').insert({ order_id: req.params.id, url, kind: kind === 'video' ? 'video' : 'image', caption }).select().single())
@@ -107,7 +119,9 @@ r.post('/orders/:id/media', wrap(async (req, res) => {
   }
   res.status(201).json(row)
 }))
-r.delete('/media/:id', wrap(async (req, res) => { must(await db.from('fitting_media').delete().eq('id', req.params.id)); res.json({ ok: true }) }))
+r.delete('/media/:id', wrap(async (req, res) => {
+  if (req.staff === 'tailor') { const m = await db.from('fitting_media').select('order_id').eq('id', req.params.id).maybeSingle(); if (m.data) await assertOrderAccess(req, m.data.order_id) }
+  must(await db.from('fitting_media').delete().eq('id', req.params.id)); res.json({ ok: true }) }))
 
 // ---- Products (+ bill of materials)
 const PRODUCT_FIELDS = ['slug', 'name', 'category', 'description', 'price_ngn', 'images', 'sizes', 'custom_fit', 'in_stock']
@@ -133,7 +147,10 @@ r.put('/products/:id/bom', wrap(async (req, res) => {
 }))
 
 // ---- Inventory
-r.get('/materials', wrap(async (_req, res) => { res.json(must(await db.from('materials').select('*').order('name'))) }))
+r.get('/materials', wrap(async (req, res) => {
+  const rows = must(await db.from('materials').select('*').order('name'))
+  res.json(req.staff === 'tailor' ? rows.map(({ unit_cost_ngn, ...m }) => m) : rows)
+}))
 r.post('/materials', wrap(async (req, res) => {
   const row = pick(req.body, ['name', 'category', 'unit', 'stock', 'reorder_level', 'unit_cost_ngn', 'notes'])
   if (!row.name?.trim()) return bad(res, 'Enter a material name')
@@ -164,17 +181,20 @@ r.get('/materials/:id/movements', wrap(async (req, res) => {
 }))
 
 // ---- Tasks (assignment, deadlines, labor cost)
-r.get('/tasks', wrap(async (_req, res) => {
-  res.json(must(await db.from('tasks').select('*, orders(id, order_no, details, products(name), profiles(full_name))').order('due_date', { ascending: true, nullsFirst: false })))
-}))
-r.post('/tasks', wrap(async (req, res) => {
-  const row = pick(req.body, ['order_id', 'assignee', 'milestone', 'due_date', 'labor_cost_ngn', 'title', 'notes'])
-  if (!row.due_date) row.due_date = null
-  row.labor_cost_ngn = num(row.labor_cost_ngn)
-  res.status(201).json(must(await db.from('tasks').insert(row).select().single()))
+r.get('/tasks', wrap(async (req, res) => {
+  const rows = must(await db.from('tasks').select('*, orders(id, order_no, details, products(name), profiles(full_name))').order('due_date', { ascending: true, nullsFirst: false }))
+  if (req.staff === 'owner') return res.json(rows)
+  // Labour cost is finance information: only the owner sees it. Tailors see only their own tasks.
+  const mine = req.staff === 'tailor' ? new Set(await myNames(req)) : null
+  res.json(rows.filter((t) => !mine || mine.has(t.assignee)).map(({ labor_cost_ngn, ...t }) => t))
 }))
 r.patch('/tasks/:id', wrap(async (req, res) => {
-  const patch = pick(req.body, ['assignee', 'milestone', 'due_date', 'labor_cost_ngn', 'done', 'title', 'notes'])
+  let patch = pick(req.body, ['assignee', 'milestone', 'due_date', 'labor_cost_ngn', 'done', 'title', 'notes'])
+  if (req.staff === 'tailor') { // a tailor can tick off their own tasks, nothing more
+    const cur = must(await db.from('tasks').select('assignee').eq('id', req.params.id).maybeSingle())
+    if (!cur || !(await myNames(req)).includes(cur.assignee)) return bad(res, 'This task is not assigned to you.', 403)
+    patch = pick(patch, ['done'])
+  }
   if (patch.due_date === '') patch.due_date = null
   const t = must(await db.from('tasks').update(patch).eq('id', req.params.id).select().single())
   // Finishing a task books its labor cost as an expense (once). Reopening it removes that entry.

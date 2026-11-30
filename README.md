@@ -31,6 +31,32 @@ One design system across the website, the client dashboard and the studio admin:
 
 **Website**: refreshed navigation and hero, journey section, generative placeholders until photos are added, footer/contact/about/gallery driven by Settings, WhatsApp button, editorial sign-in.
 
+## Phase 0 + 1: roles, audit log, two-step login, Follow-ups
+
+**Roles** (Settings, Team access): *Owner* does everything. *Front desk* handles customers, orders, payments, invoices, appointments and follow-ups, but cannot see income or profit, change settings, or delete things. *Tailor* sees only orders assigned to them (design, measurements, stage, photos), with no prices, payments or customer phone numbers. Existing admins stay owners, and the `.env` admin is always an owner. The rules live in one table, `server/src/lib/rules.js`; an endpoint with no rule is owner-only, and `npm test` fails if a route is added without one.
+
+**Activity log** (owner, `/admin/activity`): every change, who made it, when, from which IP, and the before/after values. It is written before the response is sent and cannot be edited or deleted (enforced in the database). Passwords, tokens and codes are never stored in it.
+
+**Two-step verification** (Settings, Security): standard authenticator-app codes (Google Authenticator, Authy, 1Password…), 8 one-time backup codes, lock-out after 5 wrong codes, and no code can be used twice. It is enforced on every way of signing in (admin page, customer page, Google). An owner can require it for everyone. Sessions that passed two-step last `MFA_SESSION_HOURS` (default 72).
+
+**Follow-ups** (`/admin/followups`): a daily list of messages worth sending: overdue and upcoming balances, finished pieces, deliveries, fittings, moved fittings, birthdays, unanswered quotes, unfinished payments and thank-yous. Each one has the message written for you; tap *WhatsApp* or *SMS* to open it on your own phone with the text filled in, send it, then tap *Yes, sent*. No paid service. Edit the wording in Settings, Messages, and switch types on or off in Settings, Follow-ups.
+
+**Customers can move their own fittings** (up to twice, not within 12 hours of the start); the studio gets a "moved" follow-up to confirm the new time. Staff can move appointments from the Schedule.
+
+### Things that behave differently now
+- People who join with the **invite code** become **front desk**, not owner (set `ADMIN_INVITE_ROLE` to change). Only an owner can promote them.
+- A removed team member loses access immediately: the role is read from the database on every request, not from the sign-in token.
+- An admin with two-step on can no longer be signed in with just a Supabase session. They must use the studio sign-in.
+- Google sign-in now checks the token was issued for your app and the email is verified.
+
+### Phase 0+1 upgrade steps
+1. Unzip over your project. **Delete the old files** listed in `CLEANUP.txt` (unzipping never removes files, so they linger).
+2. Run **`server/supabase/migration_v5.sql`** in Supabase (after v4), then **`check_migration_v5.sql`**: every row should say `true`.
+3. Add the new optional variables from `server/.env.example` if you want to change defaults.
+4. `npm test` runs the server's 41 tests (permissions, audit log, two-step, follow-up rules).
+5. Sign in, open **Settings, Security**, and turn on two-step for yourself. Then add your team under **Team access**.
+6. **Lost phone?** Use a backup code. If those are gone too, run `delete from public.admin_mfa where user_id = '<id>';` in the SQL editor.
+
 ### Upgrade steps (do these in order)
 1. Unzip over your project folder. `.env` files are not in this zip, so yours stay untouched.
 2. Run **`server/supabase/migration_v4.sql`** once in Supabase (SQL Editor). It is safe to re-run. The admin dashboard shows a banner until it has been run.

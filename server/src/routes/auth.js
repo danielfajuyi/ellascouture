@@ -7,6 +7,7 @@ import { wrap, bad } from '../lib/util.js'
 import { signToken } from '../lib/token.js'
 import { siteUrl } from '../lib/site.js'
 import { loginWithPassword, isReservedEmail } from '../lib/login.js'
+import { mfa } from '../lib/security.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const r = Router()
@@ -104,6 +105,9 @@ r.get('/google/callback', async (req, res) => {
     const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${tokens.id_token}`)
     const info = await infoRes.json()
     if (!info.email) return fail('Google did not share an email address.')
+    // The ID token must have been issued to this app, and Google must have verified the address.
+    if (info.aud !== process.env.GOOGLE_CLIENT_ID) return fail('Google sign-in could not be verified.')
+    if (String(info.email_verified) !== 'true') return fail('Please verify your Google email address first.')
 
     const email = String(info.email).toLowerCase().trim()
     const fullName = info.name || email.split('@')[0]
@@ -151,6 +155,12 @@ r.get('/google/callback', async (req, res) => {
       console.warn('Profile upsert warning:', profErr.message)
     }
 
+    // 4a) An admin with two-step verification must enter a code: no session is issued until then.
+    if (role === 'admin' && (await mfa.isEnabled(userId))) {
+      const ticket = signToken({ purpose: 'mfa', id: userId, email, full_name: fullName }, 300)
+      return res.redirect(`${siteUrl(req)}/auth/callback?mfa=${encodeURIComponent(ticket)}&from=${encodeURIComponent('/admin')}`)
+    }
+
     // 4) Sign session token
     const token = signToken({
       id: userId,
@@ -159,7 +169,7 @@ r.get('/google/callback', async (req, res) => {
       role: role,
     })
 
-    return res.redirect(`${siteUrl(req)}/auth/callback?token=${encodeURIComponent(token)}&from=${encodeURIComponent(isAdmin ? '/admin' : from)}`)
+    return res.redirect(`${siteUrl(req)}/auth/callback?token=${encodeURIComponent(token)}&from=${encodeURIComponent(role === 'admin' && !from.startsWith('/admin') ? '/admin' : from)}`)
   } catch (err) {
     console.error('Google callback error:', err)
     return fail(err.message || 'Authentication error. Please try again.')

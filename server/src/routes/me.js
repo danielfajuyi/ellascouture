@@ -5,6 +5,7 @@ import { wrap, must, bad, pick } from '../lib/util.js'
 import { requireAuth } from '../middleware/auth.js'
 import { buildInvoice, orderCode } from '../lib/invoice.js'
 import { addEvent } from '../lib/inbox.js'
+import { writeAudit } from '../lib/audit.js'
 
 const r = Router()
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -77,6 +78,34 @@ r.post('/notifications/read', requireAuth, wrap(async (req, res) => {
 // Gift cards the signed-in client bought
 r.get('/me/gift-cards', requireAuth, wrap(async (req, res) => {
   res.json(must(await db.from('gift_cards').select('id,code,amount_ngn,balance_ngn,status,recipient_name,created_at').eq('buyer_id', req.user.id).order('created_at', { ascending: false })))
+}))
+
+// Move one of my own appointments to another day/time (up to twice, and not at the last minute).
+const SLOTS = (process.env.BOOKING_SLOTS || '10:00,12:00,14:00,16:00').split(',').map((x) => x.trim())
+const lagosNow = () => { const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()); const g = (t) => f.find((x) => x.type === t).value; return { date: `${g('year')}-${g('month')}-${g('day')}`, minutes: Number(g('hour')) * 60 + Number(g('minute')) } }
+const minutesOf = (slot) => { const [h, m] = String(slot).split(':').map(Number); return h * 60 + (m || 0) }
+const dayDiff = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5)
+r.post('/bookings/:id/reschedule', requireAuth, wrap(async (req, res) => {
+  const { date, slot } = req.body || {}
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !SLOTS.includes(slot)) return bad(res, 'Choose a date and a time')
+  const b = must(await db.from('bookings').select('*').eq('id', req.params.id).maybeSingle())
+  if (!b || b.user_id !== req.user.id) return bad(res, 'Appointment not found', 404)
+  if (!['booked', 'confirmed'].includes(b.status)) return bad(res, 'This appointment can no longer be moved.')
+  if ((b.reschedule_count || 0) >= 2) return bad(res, 'You have already moved this appointment twice. Please message the studio.')
+  const now = lagosNow(), minHours = Number(process.env.RESCHEDULE_MIN_HOURS || 12)
+  // Not within the last few hours before the CURRENT time, and the NEW time must be in the future.
+  const hoursToCurrent = dayDiff(now.date, b.date) * 24 + (minutesOf(b.slot) - now.minutes) / 60
+  if (hoursToCurrent < minHours) return bad(res, `Appointments can only be moved up to ${minHours} hours before. Please message the studio.`)
+  const hoursToNew = dayDiff(now.date, date) * 24 + (minutesOf(slot) - now.minutes) / 60
+  if (hoursToNew < 2) return bad(res, 'Choose a time in the future.')
+  if (hoursToNew > 24 * 120) return bad(res, 'Choose a date within the next four months.')
+  if (date === b.date && slot === b.slot) return bad(res, 'That is already your appointment time.')
+  const patch = { date, slot, status: 'booked', reschedule_count: (b.reschedule_count || 0) + 1, rescheduled_at: new Date().toISOString(), original_date: b.original_date || b.date, original_slot: b.original_slot || b.slot }
+  const { data, error } = await db.from('bookings').update(patch).eq('id', b.id).select().single()
+  if (error?.code === '23505') return bad(res, 'That time was just taken. Please pick another.', 409)
+  if (error) return bad(res, error.message)
+  await writeAudit({ actor: { id: req.user.id, full_name: req.profile?.full_name, role: 'client' }, action: 'booking.reschedule', entity: 'bookings', entityId: b.id, summary: `${req.profile?.full_name || 'A customer'} moved their ${b.type || 'appointment'} from ${b.date} ${b.slot} to ${date} ${slot}`, before: { date: b.date, slot: b.slot }, after: { date, slot }, ip: req.ip })
+  res.json(data)
 }))
 
 // Cancel one of my own appointments

@@ -14,6 +14,9 @@ export function setSession(token, refresh) {
   if (!token) write(REFRESH_KEY, '')
 }
 
+// After a two-step sign-in the session is a server-signed token with no refresh token; drop the old one so it can't mint a weaker session.
+export const dropRefresh = () => write(REFRESH_KEY, '')
+
 let refreshing = null
 function refreshSession() {
   const rt = read(REFRESH_KEY)
@@ -32,7 +35,11 @@ export async function api(path, { method = 'GET', body } = {}, retry = true) {
   const res = await fetch(`${BASE}/api${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined })
   if (res.status === 401 && retry && token && (await refreshSession())) return api(path, { method, body }, false)
   const json = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(json.error || 'Something went wrong')
+  if (json.code === 'mfa_required') { // this account needs a two-step code: start the sign-in again
+    setSession('')
+    if (!location.pathname.startsWith('/admin/login')) location.assign('/admin/login?reason=2fa')
+  }
+  if (!res.ok) throw Object.assign(new Error(json.error || 'Something went wrong'), { code: json.code, status: res.status })
   return json
 }
 

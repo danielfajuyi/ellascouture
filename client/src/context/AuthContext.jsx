@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { api, getToken, setSession } from '../lib/api'
+import { api, dropRefresh, getToken, setSession } from '../lib/api'
 
 const Ctx = createContext(null)
 export const useAuth = () => useContext(Ctx)
@@ -26,6 +26,7 @@ export function AuthProvider({ children }) {
   useEffect(() => { refreshProfile() }, [])
 
   const accept = (res) => {
+    if (res.mfa_required) return res // a two-step code is still needed: no session yet
     if (res.token) setSession(res.token, res.refresh_token)
     if (res.profile) setProfile(res.profile)
     if (res.user) setUser(res.user)
@@ -33,6 +34,15 @@ export function AuthProvider({ children }) {
   }
   const login = async (email, password) => accept(await api('/auth/login', { method: 'POST', body: { email, password } }))
   const signup = async ({ full_name, email, password }) => accept(await api('/auth/register', { method: 'POST', body: { full_name, email, password } }))
+
+  // Second step of an admin sign-in
+  const finishMfa = async (mfa_token, code) => {
+    const res = await api('/admin-auth/mfa', { method: 'POST', body: { mfa_token, code } })
+    accept(res); dropRefresh()
+    return res
+  }
+  // Called after two-step verification is switched on: swap to the session that carries proof of the code.
+  const adoptSession = async (token) => { setSession(token); dropRefresh(); await refreshProfile() }
 
   const signOut = () => {
     setSession('')
@@ -48,7 +58,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <Ctx.Provider value={{ token: getToken(), user, profile, loading, isAdmin: profile?.role === 'admin', login, signup, signOut, signInWithGoogle, refreshProfile }}>
+    <Ctx.Provider value={{ token: getToken(), user, profile, loading, isAdmin: profile?.role === 'admin', staff: profile?.staff || null, perms: profile?.perms || [], can: (p) => (profile?.perms || []).includes(p), finishMfa, adoptSession, login, signup, signOut, signInWithGoogle, refreshProfile }}>
       {children}
     </Ctx.Provider>
   )

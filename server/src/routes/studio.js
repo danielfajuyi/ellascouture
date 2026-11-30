@@ -6,7 +6,10 @@ import { requireAdmin } from '../middleware/auth.js'
 import { getSetting, putSetting, SETTING_KEYS, DEFAULTS } from '../lib/settings.js'
 import { addEvent, tell } from '../lib/inbox.js'
 import { buildInvoice, orderCode, cleanItems } from '../lib/invoice.js'
+import { can } from '../lib/permissions.js'
 import { normalizePhone } from '../lib/messaging.js'
+import { assertOrderAccess, myNames, redactOrder, TAILOR_EVENT_KINDS } from '../lib/scope.js'
+import { buildFollowups } from './followups.js'
 
 const r = Router()
 r.use(requireAdmin)
@@ -57,14 +60,36 @@ const ORDER_COLS = 'id,order_no,status,type,stage,total_ngn,paid_ngn,due_date,cr
 
 /* ---------- setup check: tells the UI whether migration_v4.sql has been run ---------- */
 r.get('/setup-check', wrap(async (_req, res) => {
-  const probes = { orders: ['orders', 'order_no,items,share_token'], settings: ['settings', 'key'], team: ['team_members', 'id'], timeline: ['order_events', 'id'], notifications: ['notifications', 'id'], customers: ['profiles', 'birthday,tags'] }
+  const probes = { orders: ['orders', 'order_no,items,share_token'], settings: ['settings', 'key'], team: ['team_members', 'id'], timeline: ['order_events', 'id'], notifications: ['notifications', 'id'], customers: ['profiles', 'birthday,tags'], roles: ['profiles', 'staff_role'], audit: ['audit_log', 'id'], twostep: ['admin_mfa', 'user_id'], followups: ['followup_log', 'id'] }
   const missing = []
   for (const [k, [t, c]] of Object.entries(probes)) { const { error } = await db.from(t).select(c).limit(1); if (error) missing.push(k) }
   res.json({ ok: missing.length === 0, missing })
 }))
 
+
+// What a tailor sees: their own work only. No money.
+async function tailorDashboard(req) {
+  const names = await myNames(req), today = todayStr(), in7 = addDays(today, 6)
+  const [o, t] = await Promise.all([
+    names.length ? db.from('orders').select(ORDER_COLS).in('assigned_to', names).limit(500) : { data: [] },
+    db.from('tasks').select('id,title,milestone,assignee,due_date,done,orders(order_no,id)').eq('done', false).in('assignee', names.length ? names : ['\u0000']).order('due_date', { nullsFirst: false }),
+  ])
+  const orders = (o.data || []).map(redactOrder), active = orders.filter(isActive)
+  const pipeline = {}
+  for (const x of active) pipeline[x.stage] = (pipeline[x.stage] || 0) + 1
+  return {
+    lite: true, today, assigned: active.length,
+    dueThisWeek: active.filter((x) => x.due_date && x.due_date >= today && x.due_date <= in7).length,
+    overdue: active.filter((x) => x.due_date && x.due_date < today).length,
+    ready: active.filter((x) => x.stage === 'Ready').length,
+    work: active.sort((a, b) => String(a.due_date || '9').localeCompare(String(b.due_date || '9'))).slice(0, 8),
+    tasks: t.data || [], pipeline,
+  }
+}
+
 /* ---------- dashboard ---------- */
 r.get('/dashboard', wrap(async (req, res) => {
+  if (req.staff === 'tailor') return res.json(await tailorDashboard(req))
   const period = String(req.query.period || 'month'), [from, to] = periodRange(period)
   const today = todayStr(), in7 = addDays(today, 6), in14 = addDays(today, 14)
   const trendFrom = addMonths(today, -5)
@@ -91,7 +116,7 @@ r.get('/dashboard', wrap(async (req, res) => {
   for (const o of active) pipeline[o.stage] = (pipeline[o.stage] || 0) + 1
   const low = mats.filter((m) => Number(m.stock) <= Number(m.reorder_level))
   const savedKeys = new Set((setQ.data || []).map((s) => s.key))
-  res.json({
+  const out = {
     period, from, to, today,
     income, expenses, net: income - expenses,
     outstanding: sum(live, (o) => Math.max(0, Number(o.total_ngn || 0) - Number(o.paid_ngn || 0))),
@@ -111,7 +136,12 @@ r.get('/dashboard', wrap(async (req, res) => {
       business: savedKeys.has('business'), invoice: savedKeys.has('invoice'),
       product: (prodQ.count || 0) > 0, team: (teamQ.count || 0) > 0, customer: (cliQ.count || 0) > 0, order: orders.length > 0,
     },
-  })
+  }
+  if (req.staff !== 'owner') { // the front desk collects money but does not see the studio's income, costs or profit
+    for (const k of ['income', 'expenses', 'net']) out[k] = null
+    out.trend = []; out.sparkline = []; out.finance_hidden = true
+  }
+  res.json(out)
 }))
 
 /* ---------- analytics (revenue statistics) ---------- */
@@ -161,8 +191,13 @@ r.get('/search', wrap(async (req, res) => {
 }))
 
 /* ---------- alerts (bell) ---------- */
-r.get('/alerts', wrap(async (_req, res) => {
+r.get('/alerts', wrap(async (req, res) => {
   const today = todayStr()
+  if (req.staff === 'tailor') { // only their own overdue work
+    const names = await myNames(req)
+    const mine = names.length ? (await db.from('orders').select(ORDER_COLS).in('assigned_to', names).limit(500)).data || [] : []
+    return res.json(mine.filter((o) => isActive(o) && o.due_date && o.due_date < today).slice(0, 8).map((o) => ({ id: `od-${o.id}`, tone: 'rose', title: `${orderCode(o)} is overdue`, detail: `Due ${o.due_date}`, link: `/admin/orders?o=${o.id}` })))
+  }
   const [ordersQ, matsQ, bookQ, bdayQ] = await Promise.all([
     db.from('orders').select(ORDER_COLS).limit(2000),
     db.from('materials').select('id,name,stock,reorder_level,unit'),
@@ -179,12 +214,23 @@ r.get('/alerts', wrap(async (_req, res) => {
   const bt = bookQ.data || []
   if (bt.length) out.push({ id: 'bk', tone: 'sky', title: `${bt.length} appointment${bt.length > 1 ? 's' : ''} today`, detail: bt.map((b) => `${b.slot} ${b.name || ''}`).join(' · '), link: '/admin/schedule' })
   for (const p of (bdayQ.data || []).filter((p) => daysUntil(p.birthday) === 0)) out.push({ id: `bd-${p.id}`, tone: 'plum', title: `${p.full_name || 'A customer'}'s birthday today`, detail: 'Send a warm message', link: `/admin/customers/${p.id}` })
+  try { // follow-ups waiting to be sent (owner + front desk)
+    if (can(req.staff, 'followups')) { const f = await buildFollowups(req); if (f.counts.todo) out.push({ id: 'fu', tone: 'sage', title: `${f.counts.todo} follow-up${f.counts.todo > 1 ? 's' : ''} to send`, detail: 'Payment, delivery and fitting messages', link: '/admin/followups' }) }
+  } catch { /* follow-ups table not set up yet */ }
   res.json(out)
 }))
 
 /* ---------- schedule ---------- */
 r.get('/schedule', wrap(async (req, res) => {
   const from = String(req.query.from || monthStart(todayStr())), to = String(req.query.to || addDays(from, 41))
+  if (req.staff === 'tailor') {
+    const names = await myNames(req)
+    const [o, t] = await Promise.all([
+      names.length ? db.from('orders').select(ORDER_COLS).in('assigned_to', names).gte('due_date', from).lte('due_date', to).limit(500) : { data: [] },
+      db.from('tasks').select('*, orders(order_no, id)').gte('due_date', from).lte('due_date', to).eq('done', false).in('assignee', names.length ? names : ['\u0000']),
+    ])
+    return res.json({ bookings: [], due: (o.data || []).filter(isActive).map(redactOrder), tasks: t.data || [] })
+  }
   const [b, o, t] = await Promise.all([
     db.from('bookings').select('*').gte('date', from).lte('date', to).order('date').order('slot'),
     db.from('orders').select(ORDER_COLS).gte('due_date', from).lte('due_date', to).limit(500),
@@ -242,10 +288,12 @@ r.post('/orders/:id/payments', wrap(async (req, res) => {
 }))
 
 r.get('/orders/:id/events', wrap(async (req, res) => {
+  await assertOrderAccess(req, req.params.id)
   const { data } = await db.from('order_events').select('*').eq('order_id', req.params.id).order('created_at', { ascending: false }).limit(100)
-  res.json(data || [])
+  res.json((data || []).filter((e) => req.staff !== 'tailor' || TAILOR_EVENT_KINDS.includes(e.kind)))
 }))
 r.post('/orders/:id/events', wrap(async (req, res) => {
+  await assertOrderAccess(req, req.params.id)
   const title = String(req.body?.title || '').trim()
   if (!title) return bad(res, 'Write a note')
   res.status(201).json(must(await db.from('order_events').insert({ order_id: req.params.id, kind: 'note', title, actor: req.profile?.full_name }).select().single()))
@@ -290,7 +338,7 @@ r.post('/clients', wrap(async (req, res) => {
 }))
 
 /* ---------- team ---------- */
-r.get('/team', wrap(async (_req, res) => {
+r.get('/team', wrap(async (req, res) => {
   const [m, t, o] = await Promise.all([
     db.from('team_members').select('*').order('created_at'),
     db.from('tasks').select('assignee,done,due_date,labor_cost_ngn'),
@@ -298,9 +346,11 @@ r.get('/team', wrap(async (_req, res) => {
   ])
   if (m.error) return bad(res, m.error.message)
   const today = todayStr()
+  const owner = req.staff === 'owner'
   res.json((m.data || []).map((p) => {
     const tasks = (t.data || []).filter((x) => x.assignee === p.name), orders = (o.data || []).filter((x) => x.assigned_to === p.name && isActive(x))
-    return { ...p, open_tasks: tasks.filter((x) => !x.done).length, overdue: tasks.filter((x) => !x.done && x.due_date && x.due_date < today).length, active_orders: orders.length, earned: sum(tasks.filter((x) => x.done), (x) => Number(x.labor_cost_ngn || 0)) }
+    const pub = owner ? p : { id: p.id, name: p.name, role: p.role, active: p.active }
+    return { ...pub, open_tasks: tasks.filter((x) => !x.done).length, overdue: tasks.filter((x) => !x.done && x.due_date && x.due_date < today).length, active_orders: orders.length, earned: !owner ? undefined : sum(tasks.filter((x) => x.done), (x) => Number(x.labor_cost_ngn || 0)) }
   }))
 }))
 r.post('/team', wrap(async (req, res) => {

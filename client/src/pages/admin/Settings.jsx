@@ -8,21 +8,31 @@ import { useTheme } from '../../context/ThemeContext'
 import { useToast } from '../../context/ToastContext'
 import { api, uploadImage } from '../../lib/api'
 import { MEASURE_FIELDS } from '../../lib/constants'
+import MfaSetup from './MfaSetup'
+import StaffAccess from './StaffAccess'
 import { setSound, soundEnabled, chime } from '../../lib/sound'
 
-const TABS = [['business', 'Business'], ['invoice', 'Invoices'], ['measure', 'Measurements'], ['notify', 'Reminders'], ['website', 'Website'], ['look', 'Appearance'], ['account', 'Account']]
+// [key, label, permission needed (null = everyone on the team)]
+const ALL_TABS = [['business', 'Business', 'settings'], ['invoice', 'Invoices', 'settings'], ['measure', 'Measurements', 'settings'], ['followups', 'Follow-ups', 'settings'], ['messages', 'Messages', 'settings'], ['website', 'Website', 'settings'], ['team', 'Team access', 'staff'], ['security', 'Security', null], ['look', 'Appearance', null], ['account', 'Account', null]]
+const KIND_LABEL = { balance: ['Payment reminders', 'Unpaid balances that are overdue, due soon or on delivered orders'], ready: ['Ready to collect', 'Tell the customer their piece is finished'], delivery: ['Upcoming deliveries', 'Orders due in the next few days'], fitting: ['Fitting reminders', 'Appointments today and tomorrow'], reschedule: ['Moved fittings', 'A customer changed their appointment time'], birthday: ['Birthdays', 'Today and the next two days'], quote: ['Quote follow-ups', 'Quotes that have not been answered'], payment: ['Unfinished payments', 'Checkout started but not completed'], delivered: ['Thank-you notes', 'After an order is delivered'] }
+const TEMPLATE_LABEL = { balance: 'Payment reminder', balance_overdue: 'Payment reminder (overdue)', delivery: 'Upcoming delivery', ready: 'Ready to collect', fitting: 'Fitting reminder', reschedule: 'Fitting moved', birthday: 'Birthday', quote: 'Quote follow-up', payment: 'Unfinished payment', delivered: 'Thank you' }
+const VARS = ['name', 'amount', 'order', 'piece', 'date', 'time', 'type', 'link', 'business', 'balance_line']
+const SAMPLE = { name: 'Amaka', amount: '₦250,000', order: 'ORD-0001', piece: 'Mermaid lace gown', date: 'Fri 27 Nov', time: '14:00', type: 'fitting session', link: 'https://yourstudio.com/invoice/…', business: 'Ella’s Couture', balance_line: '₦250,000 is outstanding. ' }
+const preview = (t) => String(t || '').replace(/\{(\w+)\}/g, (_, k) => SAMPLE[k] ?? '').replace(/\s+([.,!?])/g, '$1').trim()
 const CATS = ['Runway', 'Bridal', 'Evening', 'Casual', 'Behind the scenes']
 
 export default function Settings() {
-  const toast = useToast(), cfg = useConfig(), { theme, setTheme } = useTheme(), { profile, refreshProfile, signOut } = useAuth()
-  const [sp, setSp] = useSearchParams(), tab = TABS.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : 'business'
+  const toast = useToast(), cfg = useConfig(), { theme, setTheme } = useTheme(), { profile, refreshProfile, signOut, can, staff } = useAuth()
+  const TABS = ALL_TABS.filter(([, , perm]) => !perm || can(perm)).map(([k, l]) => [k, l]), owner = can('settings')
+  const [sp, setSp] = useSearchParams(), tab = TABS.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : TABS[0][0]
   const [s, setS] = useState(null), [busy, setBusy] = useState(''), [err, setErr] = useState(''), [me, setMe] = useState({ full_name: profile?.full_name || '', phone: profile?.phone || '' }), [snd, setSnd] = useState(soundEnabled()), [newField, setNewField] = useState('')
-  useEffect(() => { api('/admin/settings').then(setS).catch((e) => setErr(e.message)) }, [])
+  useEffect(() => { if (owner) api('/admin/settings').then(setS).catch((e) => setErr(e.message)) }, [])
   const set = (sec, k, v) => setS((x) => ({ ...x, [sec]: { ...x[sec], [k]: v } }))
   const save = async (sec, msg = 'Saved') => { setBusy(sec); setErr(''); try { const r = await api(`/admin/settings/${sec}`, { method: 'PUT', body: s[sec] }); setS((x) => ({ ...x, [sec]: r })); cfg.reload?.(); toast(msg) } catch (e) { setErr(e.message) } setBusy('') }
   const up = (sec, k) => async (e) => { const f = e.target.files[0]; if (!f) return; try { set(sec, k, await uploadImage(f)) } catch (er) { setErr(er.message) } }
-  if (!s) return <Page kicker="Make it yours" title="Settings">{err ? <Msg>{err}</Msg> : <Loading rows={3} h={140} />}</Page>
-  const b = s.business, inv = s.invoice, ms = s.measure, nt = s.notify, site = s.site
+  if (owner && !s) return <Page kicker="Make it yours" title="Settings">{err ? <Msg>{err}</Msg> : <Loading rows={3} h={140} />}</Page>
+  const { business: b = {}, invoice: inv = {}, measure: ms = {}, site = { gallery: [] } } = s || {}
+  const fu = s?.followups || { types: {} }, msgs = s?.messages || {}
   const SaveBtn = ({ sec }) => <Btn variant="gold" busy={busy === sec} onClick={() => save(sec)}>Save changes</Btn>
   const customFields = (ms.fields || []).filter((f) => f?.key)
 
@@ -59,12 +69,18 @@ export default function Settings() {
             <div className="hs" style={{ alignItems: 'flex-start' }}><div className="sp"><Field label="New measurement name" value={newField} onChange={(e) => setNewField(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && newField.trim()) { set('measure', 'fields', [...customFields, { key: newField.trim(), group: 'Custom' }]); setNewField('') } }} /></div><Btn variant="soft" style={{ height: 54 }} disabled={!newField.trim()} icon="plus" onClick={() => { set('measure', 'fields', [...customFields, { key: newField.trim(), group: 'Custom' }]); setNewField('') }}>Add</Btn></div>
             <div style={{ marginTop: 14 }}><SaveBtn sec="measure" /></div></Card></>}
 
-        {tab === 'notify' && <Card title="Order due reminders" big action={<SaveBtn sec="notify" />}><p className="mute" style={{ fontSize: 14, marginBottom: 6 }}>Automatic messages go out through the cron job described in the README.</p>
-          <div className="opt"><span className="ic"><Icon n="bell" /></span><span className="sp"><b>Order due reminders</b><span>Remind you and customers before delivery dates</span></span><Switch on={nt.due_reminders} onChange={(v) => set('notify', 'due_reminders', v)} /></div>
-          <div style={{ padding: '10px 0' }}><Field label="Reminder time" type="time" value={nt.reminder_time} onChange={(e) => set('notify', 'reminder_time', e.target.value)} /></div>
-          <div className="card-t" style={{ margin: '10px 0 0' }}>Channels</div>
-          {[['whatsapp', 'WhatsApp', 'whatsapp', 'Needs an approved template'], ['sms', 'SMS', 'msg', 'Text messages'], ['email', 'Email', 'mail', 'Coming soon']].map(([k, l, ic, d]) => <div className="opt" key={k}><span className="ic"><Icon n={ic} /></span><span className="sp"><b>{l}</b><span>{d}</span></span><Switch on={nt[k]} onChange={(v) => set('notify', k, v)} /></div>)}
-          <div className="opt"><span className="ic"><Icon n="trend" /></span><span className="sp"><b>Weekly summary</b><span>Income, outstanding and what’s due next</span></span><Switch on={nt.weekly_summary} onChange={(v) => set('notify', 'weekly_summary', v)} /></div></Card>}
+        {tab === 'followups' && <Card title="Follow-up rules" big action={<SaveBtn sec="followups" />}><p className="mute" style={{ fontSize: 14, marginBottom: 6 }}>Choose which reminders appear on your Follow-ups page. You send them yourself from your own WhatsApp or phone, so they cost nothing.</p>
+          {Object.entries(KIND_LABEL).map(([k, [l, d]]) => <div className="opt" key={k}><span className="sp"><b>{l}</b><span>{d}</span></span><Switch on={fu.types?.[k] !== false} onChange={(v) => set('followups', 'types', { ...fu.types, [k]: v })} label={l} /></div>)}
+          <div className="stitch" />
+          <div className="fgrid c3"><Field label="Nudge unanswered quotes after (days)" inputMode="numeric" value={fu.quote_after_days} onChange={(e) => set('followups', 'quote_after_days', Number(e.target.value.replace(/\D/g, '')) || 0)} /><Field label="Remind about deliveries (days ahead)" inputMode="numeric" value={fu.delivery_days} onChange={(e) => set('followups', 'delivery_days', Number(e.target.value.replace(/\D/g, '')) || 0)} /><Field label="Remind about balances (days before due)" inputMode="numeric" value={fu.balance_days_before_due} onChange={(e) => set('followups', 'balance_days_before_due', Number(e.target.value.replace(/\D/g, '')) || 0)} /></div></Card>}
+
+        {tab === 'messages' && <Card title="Message templates" big action={<SaveBtn sec="messages" />}><p className="mute" style={{ fontSize: 14, marginBottom: 14 }}>The wording of each message. You can still edit any single message before you send it.</p>
+          <div className="mchips" style={{ marginBottom: 16 }}>{VARS.map((v) => <span className="mchip" key={v}><b>{`{${v}}`}</b></span>)}</div>
+          <div className="vs" style={{ '--g': '18px' }}>{Object.entries(TEMPLATE_LABEL).map(([k, l]) => <div key={k}><Area label={l} value={msgs[k] || ''} onChange={(e) => set('messages', k, e.target.value)} /><div className="card flat" style={{ padding: '10px 14px', marginTop: 8, fontSize: 13.5 }}><span className="mute">Preview · </span>{preview(msgs[k])}</div></div>)}</div></Card>}
+
+        {tab === 'team' && <StaffAccess />}
+
+        {tab === 'security' && <MfaSetup />}
 
         {tab === 'website' && <Card title="Website content" big action={<SaveBtn sec="site" />}><p className="mute" style={{ fontSize: 14, marginBottom: 14 }}>Fill these in and your public website updates, no code needed.</p><div className="vs" style={{ '--g': '16px' }}>
           <Field label="Announcement bar (optional)" value={site.announcement} onChange={(e) => set('site', 'announcement', e.target.value)} hint="e.g. Now booking Detty December consultations" />

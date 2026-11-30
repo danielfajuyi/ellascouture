@@ -43,7 +43,8 @@ export default function Login() {
     e.preventDefault(); setErr(''); setInfo(''); setBusy(true)
     try {
       if (mode === 'in') {
-        await login(email, password)
+        const res = await login(email, password)
+        if (res?.mfa_required) { nav('/admin/login', { state: { mfa: res.mfa_token }, replace: true }); return }
       } else {
         await signup({ full_name: name, email, password })
         setInfo('Account created! Check your email to confirm, then sign in.')
