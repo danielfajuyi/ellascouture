@@ -14,6 +14,7 @@ import { orderNo } from '../../lib/orders'
 import { useMeasureFields, useUnit } from '../../lib/useMeasure'
 import { OrderCard } from './parts'
 import MeasureSheet from './MeasureSheet'
+import MeasureRequests from './MeasureRequests'
 import NewOrder from './NewOrder'
 import OrderDrawer from './OrderDrawer'
 import { useTeam } from './parts'
@@ -90,6 +91,7 @@ export default function CustomerProfile() {
 
       {tab === 'measure' && (
         <div className="vs" style={{ '--g': '18px' }}>
+          {can('customers') && <MeasureRequests client={c} onDone={load} />}
           <div className="hs wrapx"><Seg id="cpu" value={unit} onChange={setUnit} items={[['in', 'Inches'], ['cm', 'cm']]} /><span className="sp" /><Btn variant="gold" icon="ruler" onClick={() => setMSheet({ initial: cur })}>Take new measurements</Btn></div>
           {sets.length === 0 ? <Empty icon="ruler" title="No measurements yet" text="Record a full set once, then update it at every fitting. Every version is kept." action={<Btn variant="gold" icon="ruler" onClick={() => setMSheet({})}>Take measurements</Btn>} /> : (
             <div className="g2" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', alignItems: 'start' }}>
@@ -101,10 +103,11 @@ export default function CustomerProfile() {
                   const d = diff(s.values, prevOf(s)?.values)
                   return (
                     <div key={s.id} className={`mset ${s.id === cur.id ? 'cur' : ''}`}>
-                      <div className="hs"><b className="sp">{fmtDate(s.created_at.slice(0, 10))} <span className="mute" style={{ fontWeight: 500 }}>· {new Date(s.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></b>{i === 0 && <Chip sm tone="t-sage">Current</Chip>}</div>
+                      <div className="hs"><b className="sp">{fmtDate(s.created_at.slice(0, 10))} <span className="mute" style={{ fontWeight: 500 }}>· {new Date(s.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></b>{i === 0 && <Chip sm tone="t-sage">Current</Chip>}{s.source === 'client' && !s.verified && <Chip sm tone="t-amber" icon="alert">Self-measured · check at fitting</Chip>}</div>
                       <div className="mchips">{filled(s.values).map(([k, v]) => <span key={k} className={`mchip ${d[k] > 0 ? 'up' : d[k] < 0 ? 'dn' : ''}`}><span>{k}</span><b>{showVal(v, unit)} {unit}</b>{d[k] ? <em style={{ '--c': d[k] > 0 ? 'var(--t-sage)' : 'var(--t-amber)' }}>{d[k] > 0 ? '+' : ''}{Math.round(d[k] / (unit === 'in' ? 2.54 : 1) * 10) / 10}</em> : null}</span>)}</div>
                       {s.note && <p className="mute" style={{ fontSize: 13 }}>“{s.note}”</p>}
                       <div className="hs wrapx" style={{ '--g': '6px' }}>
+                        {s.source === 'client' && !s.verified && <Btn size="sm" variant="gold" icon="check" onClick={async () => { await api(`/admin/measurements/${s.id}`, { method: 'PATCH', body: { verified: true } }); toast('Marked as checked'); load() }}>Mark as checked</Btn>}
                         {s.id !== cur.id && <Btn size="sm" variant="soft" onClick={() => setSel(s.id)}>View on map</Btn>}
                         <Btn size="sm" variant="ghost" icon="edit" onClick={() => setMSheet({ initial: s, existing: s })}>Edit</Btn>
                         <Btn size="sm" variant="ghost" icon="copy" onClick={() => { navigator.clipboard?.writeText(shareText(s)); toast('Copied') }}>Copy</Btn>

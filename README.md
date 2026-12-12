@@ -57,6 +57,55 @@ One design system across the website, the client dashboard and the studio admin:
 5. Sign in, open **Settings, Security**, and turn on two-step for yourself. Then add your team under **Team access**.
 6. **Lost phone?** Use a backup code. If those are gone too, run `delete from public.admin_mfa where user_id = '<id>';` in the SQL editor.
 
+## Phase 2: reviews, costing, receipts, tax report, purchasing, invoice options
+
+**Reviews** — after an order is marked *completed*, a "review request" appears on Follow-ups 2–30 days later (toggle it off in Settings, Follow-ups). The customer's private link (`/review/<token>`) lets them rate 1–5 stars and choose whether it may be shown publicly. Approve reviews at `/admin/reviews`; approved + consented reviews appear on the website at `/reviews` and as a strip on the homepage.
+
+**Production costing & profit** (`/admin/finance`, Profitability tab, and the Profit tab on any order): materials used (booked when you confirm an order) and labour (booked when a task is ticked off) already reach the ledger — this is a report over that, plus anywhere to add one-off costs like outsourced embroidery. Set your target margin; orders below it are flagged. Margin is measured on the price *without* VAT, since VAT isn't the studio's money.
+
+**Expense receipt photos** — every expense in Finance, Ledger can carry a photo (camera or gallery). The Tax & VAT report lists larger expenses missing one.
+
+**Tax & VAT report** (`/admin/finance`, Tax & VAT tab) — month-by-month sales, output VAT, input VAT (from receipts you've logged), and an estimated VAT payable, for your accountant. Print to PDF or export CSV. Figures are **estimates from what you've recorded** — not a filing, and not tax advice.
+
+**Fabric & vendor management** (`/admin/purchasing`) — suppliers, purchase orders with a weighted-average cost on receipt, part-deliveries, supplier payments (tracked separately from the ledger, so fabric cost is never counted twice), and a **Reorder** button that turns low stock into draft purchase orders grouped by supplier.
+
+**Multi-currency & multi-language invoices** — on an order's invoice, pick a reference currency (shown alongside the naira amount at a rate you set or pull live) and a language (English, Français, Español, Português) for the printed wording. Payment is always collected in naira.
+
+### Phase 2 upgrade steps
+1. Run **`server/supabase/migration_v6.sql`** in Supabase (after v5), then **`check_migration_v6.sql`** — every row should say `true`.
+2. `npm test` — the server's tests now include costing, tax, and purchasing math (57 total).
+3. In **Settings → Finance**, set your receipt threshold. In **Settings → Follow-ups**, review requests are on by default.
+4. Add your suppliers under **Purchasing → Suppliers** before using Reorder.
+
+## Phase 3: quotes, approvals, contracts, event countdown
+
+**Online quote requests** (`/quote`) — a five-step form (piece, event, about you, inspiration, review). Once a visitor gives contact details a *draft* is saved on the server, so the studio can follow up if it is never finished (Follow-ups, "Unfinished quote requests") and the visitor can resume from a link. A **price estimator** turns silhouette + fabric + occasion + sleeves + extras into a *range*. Prices live in **Settings → Quotes & contracts**; the estimator ships **switched off with placeholder prices** and stays hidden until the owner ticks "I have checked these prices". Visitors only ever see the range, never the price table. Staff work requests at **/admin/quotes**: WhatsApp the person, or *Create order* (optionally with a price, which sends the quote for approval).
+
+**Approvals** — the studio sends a *quote*, a *design sign-off* or a *contract* from an order's **Agreements** tab. The customer responds from their dashboard (agree, ask for changes, decline). What they agreed to is frozen when it is sent and fingerprinted (SHA-256), so it can be proved unchanged; the database refuses edits and deletes. If the order's price changes later, a waiting quote is withdrawn and the studio is warned if something was already agreed. A quote the customer accepts leads to a **Pay deposit** button (deposit % is set in Settings; payment is always in naira).
+
+**Contracts & e-signature** — bridal orders are flagged "needs a signed contract" automatically; production can't be confirmed until it is signed (an owner can override, with a logged reason). Signing needs a signed-in customer account (two-step protected), a tick box and their typed name; a drawn signature is optional. Customers without an account (walk-ins) agree in person or on paper and the studio presses **Record**; those are labelled "Recorded by the studio", never as an online signature. The deposit and cancellation clause is generated from the same numbers used to suggest a refund. **Have a lawyer review the starter contract wording** before real use.
+
+**Event countdown** — customers (or staff) add an event date; the app works backwards to *measurements in → book and pay deposit → first fitting → final fitting → ready → event* using the lead times in Settings, and says plainly when the date is on track, tight, needs rush, or is too soon. Staff can adjust individual dates. Follow-ups flags orders whose booking window is closing.
+
+### Phase 3 upgrade steps
+1. Run **`server/supabase/migration_v7.sql`** in Supabase (after v6), then **`check_migration_v7.sql`**, every row should say `true`.
+2. In **Settings → Quotes & contracts**: set your real estimator prices, the deposit and cancellation policy, and your lead times. Read the starter contract and have it reviewed.
+3. Until the migration is run the app keeps working for customers; the new screens say what to run.
+
+## Phase 4: measurements and design
+
+**Digital measurement requests** — on a customer's Measurements tab, **Send a link**. They open a private page (no account needed), pick inches or cm, and enter their measurements with a how-to under every box. Obvious slips (wrong unit, extra digit) are caught, odd combinations (waist larger than hips) are flagged for the fitting. Stored in cm like everything else and marked **Self-measured · check at fitting** until staff press *Mark as checked*. A link works once, for 30 days; sending another switches the old one off; an unanswered link triggers a reminder on Follow-ups.
+
+**Repeat and alteration shortcuts** — on a delivered order the customer sees *Order this again* and *Request an alteration*. Two taps create a new request with the same items and their freshest saved measurements (flagged if 6+ months old); the studio prices it. Tapping twice returns the same request.
+
+**Moodboard** — every order has a shared board. The customer and the studio pin photos with a note and comment on pins (customer dashboard and the order's **Design** tab). Tailors can view and comment on their own assigned orders.
+
+**Pattern & design library** (`/admin/library`) — reusable patterns, sketches, swatches and notes with tags, fabric, notes and photos; search, filter, archive (never delete). On an order's **Design** tab: attach items, get suggestions matched to the order's silhouette/fabric/occasion, or *Save this design to the library* from a finished order. Everyone can read it; owner and front desk edit it.
+
+### Phase 4 upgrade steps
+1. Run **`server/supabase/migration_v8.sql`** (after v7), then **`check_migration_v8.sql`**.
+2. `npm test` — 126 server tests.
+
 ### Upgrade steps (do these in order)
 1. Unzip over your project folder. `.env` files are not in this zip, so yours stay untouched.
 2. Run **`server/supabase/migration_v4.sql`** once in Supabase (SQL Editor). It is safe to re-run. The admin dashboard shows a banner until it has been run.

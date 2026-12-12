@@ -99,7 +99,7 @@ export default function Orders() {
         </div>
       )}
 
-      {open && <OrderDrawer order={open} mats={mats} team={team} reload={load} onClose={() => setParam('o', '')} onDeleted={() => { setParam('o', ''); load() }} />}
+      {open && <OrderDrawer initialTab={sp.get('t')} order={open} mats={mats} team={team} reload={load} onClose={() => setParam('o', '')} onDeleted={() => { setParam('o', ''); load() }} />}
       {full && <NewOrder open={showNew} onClose={() => setParam('new', '')} onCreated={(o) => { load(); setParam('o', o.id); setParam('new', '') }} />}
     </Page>
   )

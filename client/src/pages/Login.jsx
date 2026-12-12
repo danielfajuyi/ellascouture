@@ -36,12 +36,7 @@ export default function Login() {
   }, [loc.search])
 
   useEffect(() => {
-    if (!loading && user) {
-      // Never send a client to /admin even if `from` was set to it (e.g. by a stale redirect).
-      const dest = isAdmin ? '/admin' : '/dashboard'
-      const safe = from && !from.startsWith('/admin') ? from : dest
-      nav(safe, { replace: true })
-    }
+    if (!loading && user) nav(from || (isAdmin ? '/admin' : '/dashboard'), { replace: true })
   }, [user, loading, isAdmin])
 
   async function submit(e) {
@@ -50,11 +45,9 @@ export default function Login() {
       if (mode === 'in') {
         const res = await login(email, password)
         if (res?.mfa_required) { nav('/admin/login', { state: { mfa: res.mfa_token }, replace: true }); return }
-        // After login the useEffect above handles the redirect by role.
       } else {
         await signup({ full_name: name, email, password })
-        // Clients always land on /dashboard after sign-up — never follow a stale `from` pointing at /admin.
-        nav('/dashboard', { replace: true })
+        setInfo('Account created! Check your email to confirm, then sign in.')
       }
     } catch (x) {
       setErr(x.message || 'Authentication failed')

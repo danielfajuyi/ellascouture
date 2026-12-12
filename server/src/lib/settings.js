@@ -1,5 +1,8 @@
 import { db } from './db.js'
 import { DEFAULT_TEMPLATES, DEFAULT_FOLLOWUPS } from './followupsCore.js'
+import { DEFAULT_ESTIMATOR } from './estimatorCore.js'
+import { DEFAULT_TIMELINE } from './timelineCore.js'
+import { DEFAULT_POLICY } from './policyCore.js'
 
 // Defaults used until the studio saves its own settings. Everything here can be edited in Admin > Settings.
 export const DEFAULTS = {
@@ -9,8 +12,13 @@ export const DEFAULTS = {
   notify: { due_reminders: true, reminder_time: '09:00', whatsapp: true, sms: false, email: false, weekly_summary: true },
   site: { hero_image: '', about_image: '', story: '', announcement: '', gallery: [] },
   security: { require_2fa: false },
+  costing: { target_margin: 35 },
+  tax: { exempt_income: ['Gift card'], receipt_threshold: 5000 },
   messages: { ...DEFAULT_TEMPLATES },
   followups: { ...DEFAULT_FOLLOWUPS },
+  estimator: { ...DEFAULT_ESTIMATOR },
+  timeline: { ...DEFAULT_TIMELINE },
+  policy: { ...DEFAULT_POLICY },
 }
 
 const cache = new Map() // key -> { v, t }: settings are read on almost every request, so keep them for 30 seconds

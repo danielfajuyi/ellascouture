@@ -10,6 +10,9 @@ import { can } from '../lib/permissions.js'
 import { normalizePhone } from '../lib/messaging.js'
 import { assertOrderAccess, myNames, redactOrder, TAILOR_EVENT_KINDS } from '../lib/scope.js'
 import { buildFollowups } from './followups.js'
+import { cleanConfig as cleanEstimator } from '../lib/estimatorCore.js'
+import { cleanConfig as cleanTimeline } from '../lib/timelineCore.js'
+import { cleanPolicy } from '../lib/policyCore.js'
 
 const r = Router()
 r.use(requireAdmin)
@@ -60,7 +63,7 @@ const ORDER_COLS = 'id,order_no,status,type,stage,total_ngn,paid_ngn,due_date,cr
 
 /* ---------- setup check: tells the UI whether migration_v4.sql has been run ---------- */
 r.get('/setup-check', wrap(async (_req, res) => {
-  const probes = { orders: ['orders', 'order_no,items,share_token'], settings: ['settings', 'key'], team: ['team_members', 'id'], timeline: ['order_events', 'id'], notifications: ['notifications', 'id'], customers: ['profiles', 'birthday,tags'], roles: ['profiles', 'staff_role'], audit: ['audit_log', 'id'], twostep: ['admin_mfa', 'user_id'], followups: ['followup_log', 'id'] }
+  const probes = { orders: ['orders', 'order_no,items,share_token'], settings: ['settings', 'key'], team: ['team_members', 'id'], timeline: ['order_events', 'id'], notifications: ['notifications', 'id'], customers: ['profiles', 'birthday,tags'], roles: ['profiles', 'staff_role'], audit: ['audit_log', 'id'], twostep: ['admin_mfa', 'user_id'], followups: ['followup_log', 'id'], receipts: ['transactions', 'receipt_url,vat_ngn'], purchasing: ['vendors', 'id'], reviews: ['reviews', 'id'], invoiceopts: ['orders', 'inv_currency,inv_lang'], agreements: ['agreements', 'id'], quotes: ['quote_requests', 'id'], eventdates: ['orders', 'event_date,requires_contract'] }
   const missing = []
   for (const [k, [t, c]] of Object.entries(probes)) { const { error } = await db.from(t).select(c).limit(1); if (error) missing.push(k) }
   res.json({ ok: missing.length === 0, missing })
@@ -214,6 +217,9 @@ r.get('/alerts', wrap(async (req, res) => {
   const bt = bookQ.data || []
   if (bt.length) out.push({ id: 'bk', tone: 'sky', title: `${bt.length} appointment${bt.length > 1 ? 's' : ''} today`, detail: bt.map((b) => `${b.slot} ${b.name || ''}`).join(' · '), link: '/admin/schedule' })
   for (const p of (bdayQ.data || []).filter((p) => daysUntil(p.birthday) === 0)) out.push({ id: `bd-${p.id}`, tone: 'plum', title: `${p.full_name || 'A customer'}'s birthday today`, detail: 'Send a warm message', link: `/admin/customers/${p.id}` })
+  try { // customer reviews waiting for approval
+    if (can(req.staff, 'reviews')) { const { count } = await db.from('reviews').select('id', { count: 'exact', head: true }).eq('status', 'pending'); if (count) out.push({ id: 'rev', tone: 'plum', title: `${count} review${count > 1 ? 's' : ''} to approve`, detail: 'Customers are waiting to be featured', link: '/admin/reviews' }) }
+  } catch { /* reviews table not set up yet */ }
   try { // follow-ups waiting to be sent (owner + front desk)
     if (can(req.staff, 'followups')) { const f = await buildFollowups(req); if (f.counts.todo) out.push({ id: 'fu', tone: 'sage', title: `${f.counts.todo} follow-up${f.counts.todo > 1 ? 's' : ''} to send`, detail: 'Payment, delivery and fitting messages', link: '/admin/followups' }) }
   } catch { /* follow-ups table not set up yet */ }
@@ -375,6 +381,9 @@ r.put('/settings/:key', wrap(async (req, res) => {
   const value = pick(body, allowed)
   if (key === 'invoice' && value.prefix !== undefined) value.prefix = String(value.prefix).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'EC'
   if (key === 'site' && value.gallery) value.gallery = (value.gallery || []).filter((g) => g?.src).slice(0, 60).map((g) => ({ src: g.src, cat: g.cat || 'Runway' }))
+  if (key === 'estimator') Object.assign(value, cleanEstimator(value))
+  if (key === 'timeline') Object.assign(value, cleanTimeline(value))
+  if (key === 'policy') Object.assign(value, cleanPolicy(value))
   if (key === 'business' && value.whatsapp) value.whatsapp = normalizePhone(value.whatsapp) || String(value.whatsapp).replace(/\D/g, '')
   res.json(await putSetting(key, { ...(await getSetting(key)), ...value }))
 }))

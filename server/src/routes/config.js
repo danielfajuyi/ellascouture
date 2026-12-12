@@ -24,7 +24,7 @@ r.get('/rates', wrap(async (_req, res) => {
   try {
     const j = await (await fetch('https://open.er-api.com/v6/latest/NGN')).json()
     if (j.result === 'success') {
-      cache = { at: Date.now(), data: { base: 'NGN', updated: j.time_last_update_utc, rates: { NGN: 1, USD: j.rates.USD, GBP: j.rates.GBP, EUR: j.rates.EUR } } }
+      cache = { at: Date.now(), data: { base: 'NGN', updated: j.time_last_update_utc, rates: { NGN: 1, USD: j.rates.USD, GBP: j.rates.GBP, EUR: j.rates.EUR, CAD: j.rates.CAD } } }
       return res.json(cache.data)
     }
   } catch { /* fall through */ }

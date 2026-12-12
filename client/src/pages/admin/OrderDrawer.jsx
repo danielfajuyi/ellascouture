@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from '../../components/ui/Icon'
 import Thread from '../../components/ui/Thread'
-import InvoicePaper from '../../components/InvoicePaper'
+import InvoiceView from '../../components/InvoiceView'
 import { fireConfetti } from '../../components/ui/Confetti'
 import { Sheet, Modal } from '../../components/ui/Sheet'
 import { Area, Avatar, Btn, Chip, Field, Msg, PayBar, Select, TabBar, Pickers } from '../../components/ui/kit'
@@ -14,10 +14,13 @@ import { ago, fmtDate, naira, waLink } from '../../lib/format'
 import { balance, orderNo, orderTitle, stageIndex } from '../../lib/orders'
 import { DueChip, OrderChips, STATUSES } from './parts'
 import ItemsEditor, { blankItem, itemsTotal } from './ItemsEditor'
+import OrderProfit from './OrderProfit'
+import AgreementsPanel from './AgreementsPanel'
+import DesignPanel from './DesignPanel'
 
 const EV_TONE = { stage: 'sky', payment: 'sage', media: 'plum', quote: 'amber', created: 'gold', status: 'gold', note: 'gold' }
 
-export default function OrderDrawer({ order, mats, team, onClose, reload, onDeleted }) {
+export default function OrderDrawer({ order, mats, team, onClose, reload, onDeleted, initialTab }) {
   const toast = useToast(), { can } = useAuth(), full = can('orders') // a tailor gets a simpler drawer: stage, brief, measurements, photos
   const [tab, setTab] = useState('overview'), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const [f, setF] = useState(null), [items, setItems] = useState([]), [events, setEvents] = useState([])
@@ -30,7 +33,7 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
     setItems(order.items?.length ? order.items.map((i) => ({ ...i })) : [])
   }, [order?.id, order?.stage, order?.status, order?.updated_at, order?.items?.length])
   const loadEvents = () => order && api(`/admin/orders/${order.id}/events`).then(setEvents).catch(() => {})
-  useEffect(() => { setTab('overview'); setErr(''); setInv(null); setConfirmDel(false); loadEvents() }, [order?.id])
+  useEffect(() => { setTab(initialTab && (initialTab !== 'profit' || can('finance')) ? initialTab : 'overview'); setErr(''); setInv(null); setConfirmDel(false); loadEvents() }, [order?.id])
 
   const run = async (fn, ok) => { setErr(''); setBusy(true); try { const r = await fn(); if (ok) toast(ok); await reload(); loadEvents(); return r } catch (e) { setErr(e.message) } finally { setBusy(false) } }
   if (!order || !f) return <Sheet open={false} />
@@ -41,10 +44,17 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
   const saveOverview = () => patch({ status: f.status, assigned_to: f.assigned_to, due_date: f.due_date, priority: f.priority, internal_notes: f.internal_notes }, 'Order updated')
   const saveItems = () => patch({ items: items.filter((i) => i.name?.trim()), ...(itemsTotal(items) > 0 ? { total_ngn: itemsTotal(items) } : {}) }, 'Items saved')
   const record = () => run(async () => { const r = await api(`/admin/orders/${o.id}/payments`, { method: 'POST', body: { amount: Number(pay.amount), method: pay.method, note: pay.note } }); setPay({ amount: '', method: pay.method, note: '' }); if (balance(r.order) <= 0) fireConfetti(); return r }, 'Payment recorded')
-  const confirm = () => run(() => api(`/admin/orders/${o.id}/confirm`, { method: 'POST', body: { materials: rows.filter((r) => r.material_id && Number(r.qty) > 0).map((r) => ({ material_id: r.material_id, qty: Number(r.qty) })) } }), 'Confirmed · materials deducted')
+  const confirm = () => run(async () => {
+    const body = { materials: rows.filter((r) => r.material_id && Number(r.qty) > 0).map((r) => ({ material_id: r.material_id, qty: Number(r.qty) })) }
+    try { return await api(`/admin/orders/${o.id}/confirm`, { method: 'POST', body }) } catch (e) {
+      // Bridal orders need a signed contract. Only an owner may start without one, and must say why (it is logged).
+      if (e.code === 'contract_required' && can('contracts.manage')) { const why = window.prompt(`${e.message}\n\nOwner override: why are you starting without a signed contract?`); if (why && why.trim().length >= 5) return api(`/admin/orders/${o.id}/confirm`, { method: 'POST', body: { ...body, override_reason: why.trim() } }) }
+      throw e
+    }
+  }, 'Confirmed · materials deducted')
   const upload = (e) => run(async () => { for (const file of e.target.files) { const m = await uploadMedia(file); await api(`/admin/orders/${o.id}/media`, { method: 'POST', body: m }) } }, 'Added to the customer’s media vault')
   const addNote = () => note.trim() && run(async () => { await api(`/admin/orders/${o.id}/events`, { method: 'POST', body: { title: note } }); setNote('') })
-  const openInvoice = () => run(async () => setInv(await api(`/admin/invoice/${o.id}`)))
+  const openInvoice = () => setInv(true)
   const link = inv ? `${location.origin}/invoice/${inv.share_token}` : ''
   const del = () => run(async () => { await api(`/admin/orders/${o.id}`, { method: 'DELETE' }); onDeleted?.() }, 'Order deleted')
   const cust = o.profiles || {}
@@ -62,7 +72,7 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
               {can('customers') && <Link className="icon-bt" style={{ width: 40, height: 40 }} to={`/admin/customers/${o.client_id}`} aria-label="Open profile"><Icon n="user" size={18} /></Link>}
             </div></div>
         </div>
-        <TabBar id="od" value={tab} onChange={setTab} items={[['overview', 'Overview'], ...(full ? [['billing', 'Billing', total > 0 && due > 0 ? '₦' : '']] : []), ['production', 'Production'], ['timeline', 'Timeline', events.length || '']]} />
+        <TabBar id="od" value={tab} onChange={setTab} items={[['overview', 'Overview'], ...(full ? [['billing', 'Billing', total > 0 && due > 0 ? '₦' : '']] : []), ['design', 'Design'], ['production', 'Production'], ...(can('agreements') ? [['agreements', 'Agreements']] : []), ...(can('finance') ? [['profit', 'Profit']] : []), ['timeline', 'Timeline', events.length || '']]} />
         {err && <div style={{ marginBottom: 14 }}><Msg>{err}</Msg></div>}
 
         {tab === 'overview' && (
@@ -152,6 +162,10 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
           </div>
         )}
 
+        {tab === 'design' && <DesignPanel order={o} />}
+        {tab === 'agreements' && can('agreements') && <AgreementsPanel order={o} reload={reload} />}
+        {tab === 'profit' && can('finance') && <OrderProfit order={o} />}
+
         {tab === 'timeline' && (
           <div className="vs" style={{ '--g': '18px' }}>
             <div className="hs" style={{ alignItems: 'flex-start' }}><div className="sp"><Field label="Add a note to the timeline" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addNote()} /></div><Btn variant="pri" onClick={addNote} disabled={!note.trim()} style={{ height: 54 }}>Add</Btn></div>
@@ -160,10 +174,7 @@ export default function OrderDrawer({ order, mats, team, onClose, reload, onDele
         )}
       </Sheet>
 
-      <Modal open={!!inv} onClose={() => setInv(null)} title="Invoice" sub={inv?.number}
-        foot={<><Btn variant="ghost" icon="copy" onClick={() => { navigator.clipboard?.writeText(link); toast('Link copied') }}>Copy link</Btn>{cust.phone && <Btn icon="whatsapp" as="a" href={waLink(cust.phone, `Hello ${cust.full_name?.split(' ')[0] || ''}, here is your invoice ${inv?.number}: ${link}`)} target="_blank" rel="noreferrer">WhatsApp</Btn>}<Btn variant="pri" icon="print" onClick={() => window.open(link, '_blank')}>Open / print</Btn></>}>
-        {inv && <InvoicePaper inv={inv} />}
-      </Modal>
+      {inv && <InvoiceView orderId={o.id} phone={cust.phone} name={cust.full_name} onClose={() => setInv(null)} onChanged={reload} />}
     </>
   )
 }

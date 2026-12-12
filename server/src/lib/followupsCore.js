@@ -2,6 +2,8 @@
 // This file is PURE (no database): give it data, get back the list. That makes the rules easy to test.
 // The studio sends the messages itself (WhatsApp / SMS from its own phone), so there is no paid service.
 
+import { buildTimeline } from './timelineCore.js'
+
 export const DEFAULT_TEMPLATES = {
   balance: 'Hello {name}, a gentle reminder from {business}: {amount} is outstanding on {order} ({piece}). Your invoice: {link} Thank you! 🤍',
   balance_overdue: 'Hello {name}, your {order} ({piece}) was due on {date} and {amount} is still outstanding. Kindly settle when you can. Your invoice: {link} Thank you.',
@@ -12,16 +14,20 @@ export const DEFAULT_TEMPLATES = {
   birthday: 'Happy birthday {name}! 🎉 Wishing you a beautiful year ahead. With love, {business}',
   quote: 'Hello {name}, following up on the quote for your {piece} ({order}): {amount}. Happy to answer any questions or adjust the design. Your invoice: {link}',
   payment: 'Hello {name}, we noticed your payment for {order} did not go through. Need a hand completing it? Your invoice: {link}',
-  delivered: 'Hello {name}, thank you for choosing {business}. We hope you love your {piece}! 🤍',
+  quote_draft: 'Hello {name}, we noticed you started a quote request for a {piece} but did not finish. You can pick up exactly where you left off: {link} Happy to answer any questions. 🤍',
+  approval: 'Hello {name}, your {what} for {order} ({piece}) is waiting for your approval. You can review it and respond here: {link} Thank you!',
+  event: 'Hello {name}, your {event} is {days} days away. To have your {piece} ready in time, {ask} {link}',
+  measure: 'Hello {name}, a gentle reminder to enter your measurements{for_piece}. It takes about 10 minutes and the guide shows you exactly how: {link}',
+  delivered: 'Hello {name}, thank you for choosing {business}! We hope you love your {piece}. Would you share a few words about your experience? It takes a minute: {review_link} 🤍',
 }
 export const KINDS = Object.keys(DEFAULT_TEMPLATES).filter((k) => k !== 'balance_overdue')
 export const DEFAULT_FOLLOWUPS = {
   types: Object.fromEntries(KINDS.map((k) => [k, true])),
-  quote_after_days: 3, delivery_days: 3, balance_days_before_due: 7,
+  quote_after_days: 3, delivery_days: 3, balance_days_before_due: 7, quote_draft_after_hours: 3, approval_after_days: 2, measure_after_days: 3,
 }
 // Days before the same reminder shows up again after you mark it sent. 3650 = once only.
-export const COOLDOWN_DAYS = { balance: 3, delivery: 2, ready: 2, quote: 3, payment: 2, fitting: 1, reschedule: 3650, birthday: 3650, delivered: 3650 }
-export const TONE = { balance: 'rose', ready: 'sage', delivery: 'amber', fitting: 'plum', reschedule: 'plum', birthday: 'gold', quote: 'sky', payment: 'rose', delivered: 'sage' }
+export const COOLDOWN_DAYS = { balance: 3, delivery: 2, ready: 2, quote: 3, payment: 2, fitting: 1, reschedule: 3650, birthday: 3650, delivered: 10, quote_draft: 5, approval: 3, event: 7, measure: 4 }
+export const TONE = { balance: 'rose', ready: 'sage', delivery: 'amber', fitting: 'plum', reschedule: 'plum', birthday: 'gold', quote: 'sky', payment: 'rose', delivered: 'sage', quote_draft: 'sky', approval: 'amber', event: 'rose', measure: 'sky' }
 
 const DAY = 86_400_000
 const dayNum = (s) => Math.round(Date.parse(`${String(s).slice(0, 10)}T12:00:00Z`) / DAY)
@@ -40,7 +46,7 @@ export function pieceOf(o) {
   return it?.name || o.products?.name || o.details?.silhouette || 'order'
 }
 
-export function computeFollowups({ nowMs, today, orders = [], bookings = [], birthdays = [], pendingPayments = [], quotedAt = {}, log = [], templates = {}, settings = {}, site = '', business = 'Ella’s Couture' }) {
+export function computeFollowups({ nowMs, today, reviewed = [], orders = [], bookings = [], birthdays = [], pendingPayments = [], quotedAt = {}, log = [], templates = {}, settings = {}, site = '', business = 'Ella’s Couture', quoteDrafts = [], agreements = [], timelineConfig, measured = [], measureRequests = [] }) {
   const cfg = { ...DEFAULT_FOLLOWUPS, ...settings, types: { ...DEFAULT_FOLLOWUPS.types, ...(settings.types || {}) } }
   const tpl = { ...DEFAULT_TEMPLATES, ...templates }
   const on = (k) => cfg.types[k] !== false
@@ -51,7 +57,9 @@ export function computeFollowups({ nowMs, today, orders = [], bookings = [], bir
     message: render(tpl[tplKey], { business, ...vars }),
   })
 
-  const readyOrders = new Set()
+  const readyOrders = new Set(), reviewedSet = new Set(reviewed)
+  // A quote that is waiting for approval gets the approval nudge, not a second "unanswered quote" one.
+  const approvalOrders = new Set(on('approval') ? agreements.filter((a) => a.status === 'pending' && a.kind === 'quote').map((a) => a.order_id) : [])
   for (const o of orders) {
     if (o.status === 'cancelled') continue
     const total = Number(o.total_ngn || 0), paid = Number(o.paid_ngn || 0), balance = Math.max(0, total - paid)
@@ -59,7 +67,7 @@ export function computeFollowups({ nowMs, today, orders = [], bookings = [], bir
     const client = { id: o.client_id, name: o.profiles?.full_name || 'Customer', phone: o.profiles?.phone || '' }
     const ord = { id: o.id, code: orderCode(o), title: pieceOf(o) }
     const link = o.share_token && total > 0 ? `${site}/invoice/${o.share_token}` : ''
-    const vars = { name: firstName(client.name), amount: money(balance), order: ord.code, piece: ord.title, date: o.due_date ? nice(o.due_date) : '', link, balance_line: balance > 0 ? `${money(balance)} is outstanding. ` : '' }
+    const vars = { name: firstName(client.name), amount: money(balance), order: ord.code, piece: ord.title, date: o.due_date ? nice(o.due_date) : '', link, review_link: o.share_token ? `${site}/review/${o.share_token}` : '', balance_line: balance > 0 ? `${money(balance)} is outstanding. ` : '' }
     const dueIn = o.due_date ? daysBetween(today, o.due_date) : null
 
     if (on('ready') && active && o.stage === 'Ready') {
@@ -78,13 +86,15 @@ export function computeFollowups({ nowMs, today, orders = [], bookings = [], bir
     if (on('delivery') && active && o.stage !== 'Ready' && dueIn != null && dueIn >= 0 && dueIn <= cfg.delivery_days) {
       push(mk('delivery', o.id, { priority: 2, title: `${ord.title} due ${dueIn === 0 ? 'today' : dueIn === 1 ? 'tomorrow' : `in ${dueIn} days`}`, detail: `${client.name} · ${o.stage}`, client, order: ord, amount: balance || null, due: o.due_date }, vars))
     }
-    if (on('quote') && ['quoted', 'pending_payment'].includes(o.status) && total > 0 && paid === 0) {
+    if (on('quote') && !approvalOrders.has(o.id) && ['quoted', 'pending_payment'].includes(o.status) && total > 0 && paid === 0) {
       const since = String(quotedAt[o.id] || o.created_at || '').slice(0, 10)
       const age = since ? daysBetween(since, today) : 0
       if (age >= cfg.quote_after_days) push(mk('quote', o.id, { priority: 3, title: `${client.name} has not replied to the ${money(total)} quote`, detail: `${ord.code} · sent ${age} day${age === 1 ? '' : 's'} ago`, client, order: ord, amount: total, due: null }, { ...vars, amount: money(total) }))
     }
-    if (on('delivered') && o.status === 'completed' && o.delivered_on && daysBetween(o.delivered_on, today) >= 0 && daysBetween(o.delivered_on, today) <= 7) {
-      push(mk('delivered', o.id, { priority: 3, title: `Thank ${client.name} for their order`, detail: `${ord.code} delivered ${nice(o.delivered_on)}`, client, order: ord, amount: null, due: null }, vars))
+    // Two to thirty days after delivery, if they have not reviewed yet: thank them and ask for a review.
+    if (on('delivered') && o.status === 'completed' && o.delivered_on && !reviewedSet.has(o.id)) {
+      const since = daysBetween(o.delivered_on, today)
+      if (since >= 2 && since <= 30) push(mk('delivered', o.id, { priority: 3, title: `Ask ${firstName(client.name)} for a review`, detail: `${ord.code} delivered ${nice(o.delivered_on)}`, client, order: ord, amount: null, due: null }, vars))
     }
   }
 
@@ -101,6 +111,50 @@ export function computeFollowups({ nowMs, today, orders = [], bookings = [], bir
       const client = { id: o.client_id, name: o.profiles?.full_name || 'Customer', phone: o.profiles?.phone || '' }
       const ord = { id: o.id, code: orderCode(o), title: pieceOf(o) }
       push(mk('payment', o.id, { priority: 2, title: `${client.name} started paying but did not finish`, detail: `${ord.code} · ${money(p.amount_ngn)} checkout left open`, client, order: ord, amount: balance, due: null }, { name: firstName(client.name), order: ord.code, piece: ord.title, link: o.share_token ? `${site}/invoice/${o.share_token}` : '' }))
+    }
+  }
+
+  // ---- Phase 3: unfinished quote requests, unanswered approvals, event dates that need attention
+  if (on('quote_draft')) {
+    for (const d of quoteDrafts) {
+      if (d.status !== 'draft' || d.order_id || !d.name || !(d.phone || d.email)) continue
+      const hours = (nowMs - Date.parse(d.updated_at || d.created_at)) / 3_600_000
+      if (hours < cfg.quote_draft_after_hours || hours > 14 * 24) continue
+      const piece = [d.inputs?.silhouette, d.inputs?.occasion === 'Bridal' ? 'bridal gown' : 'outfit'].filter(Boolean).join(' ')
+      const client = { id: d.client_id || null, name: d.name, phone: d.phone || '' }
+      push(mk('quote_draft', d.id, { priority: 3, title: `${d.name} started a quote request but did not finish`, detail: `${piece || 'A piece'} · ${hours < 48 ? `${Math.round(hours)} hours ago` : `${Math.round(hours / 24)} days ago`}${d.phone ? '' : ' · email only'}`, client, order: null, amount: null, due: null }, { name: firstName(d.name), piece: piece || 'piece', link: `${site}/quote/${d.token}` }))
+    }
+  }
+  if (on('approval')) {
+    for (const a of agreements) {
+      const o = orderById[a.order_id]
+      if (a.status !== 'pending' || !o || o.profiles?.walk_in || (a.expires_at && Date.parse(a.expires_at) < nowMs)) continue
+      const age = daysBetween(String(a.sent_at).slice(0, 10), today)
+      if (age < cfg.approval_after_days) continue
+      const client = { id: o.client_id, name: o.profiles?.full_name || 'Customer', phone: o.profiles?.phone || '' }, ord = { id: o.id, code: orderCode(o), title: pieceOf(o) }
+      const what = a.kind === 'contract' ? 'contract' : a.kind === 'design' ? 'design' : 'quote'
+      push(mk('approval', a.id, { priority: a.kind === 'contract' ? 2 : 3, title: `${client.name} has not ${a.kind === 'contract' ? 'signed the contract' : `approved the ${what}`}`, detail: `${ord.code} · sent ${age} day${age === 1 ? '' : 's'} ago`, client, order: ord, amount: null, due: null }, { name: firstName(client.name), what, order: ord.code, piece: ord.title, link: `${site}/dashboard/agreements/${a.id}` }))
+    }
+  }
+  if (on('measure')) {
+    for (const m of measureRequests) {
+      if (m.status !== 'pending' || (m.expires_at && Date.parse(m.expires_at) < nowMs) || !m.profiles?.full_name) continue
+      const age = daysBetween(String(m.created_at).slice(0, 10), today)
+      if (age < cfg.measure_after_days) continue
+      const o = orderById[m.order_id], client = { id: m.client_id, name: m.profiles.full_name, phone: m.profiles.phone || '' }, ord = o ? { id: o.id, code: orderCode(o), title: pieceOf(o) } : null
+      push(mk('measure', m.id, { priority: 3, title: `${client.name} has not entered their measurements`, detail: `${ord ? `${ord.code} · ` : ''}link sent ${age} day${age === 1 ? '' : 's'} ago`, client, order: ord, amount: null, due: null }, { name: firstName(client.name), for_piece: ord ? ` for your ${ord.title}` : '', link: `${site}/measure/${m.token}` }))
+    }
+  }
+  if (on('event')) {
+    const measuredSet = new Set(measured)
+    for (const o of orders) {
+      if (!o.event_date || o.archived || ['completed', 'cancelled'].includes(o.status)) continue
+      const tl = buildTimeline({ ...o, occasion: o.details?.occasion }, { today, config: timelineConfig, measurementsDone: measuredSet.has(o.client_id), depositPaid: Number(o.paid_ngn) > 0 })
+      if (!tl || tl.started || !['tight', 'at_risk', 'impossible'].includes(tl.status)) continue // once production has started, a delay is the studio's to fix
+      const start = tl.milestones.find((m) => m.key === 'start_by')
+      const ask = tl.status === 'tight' ? `we need your deposit by ${nice(start.date)}.` : tl.status === 'at_risk' ? 'the normal timeline has passed, so let us talk today about rush production.' : 'please call us today so we can find the best option together.'
+      const client = { id: o.client_id, name: o.profiles?.full_name || 'Customer', phone: o.profiles?.phone || '' }, ord = { id: o.id, code: orderCode(o), title: pieceOf(o) }
+      push(mk('event', o.id, { priority: tl.status === 'tight' ? 2 : 1, title: `${client.name}’s ${o.event_name || 'event'} is ${tl.daysToEvent} days away and the booking window is ${tl.status === 'tight' ? 'closing' : 'closed'}`, detail: `${ord.code} · ${tl.headline}`, client, order: ord, amount: null, due: o.event_date }, { name: firstName(client.name), event: o.event_name || 'event', days: tl.daysToEvent, piece: ord.title, ask, link: `${site}/dashboard/orders/${o.id}` }))
     }
   }
 

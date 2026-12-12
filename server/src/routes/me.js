@@ -3,10 +3,14 @@ import crypto from 'crypto'
 import { db } from '../lib/db.js'
 import { wrap, must, bad, pick } from '../lib/util.js'
 import { requireAuth } from '../middleware/auth.js'
-import { ENV_ADMIN_ID } from '../lib/permissions.js'
 import { buildInvoice, orderCode } from '../lib/invoice.js'
 import { addEvent } from '../lib/inbox.js'
 import { writeAudit } from '../lib/audit.js'
+import { hasV7, hasV8, hasAgreements, V7_ORDER_COLS, V8_ORDER_COLS } from '../lib/schema.js'
+import { getSetting } from '../lib/settings.js'
+import { buildTimeline } from '../lib/timelineCore.js'
+import { eligibility, buildRepeatOrder, OPEN } from '../lib/repeatCore.js'
+import { todayLagos } from '../lib/dates.js'
 
 const r = Router()
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -14,31 +18,40 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 r.get('/me', requireAuth, (req, res) => res.json({ ...req.profile, email: req.user.email }))
 
 r.patch('/me', requireAuth, wrap(async (req, res) => {
-  if (req.user.id === ENV_ADMIN_ID) return bad(res, 'The default Studio Admin account is managed via server settings (.env). Create a personal owner account in Team access to customize your profile.')
   const patch = pick(req.body, ['full_name', 'phone', 'birthday', 'address', 'gender', 'prefs'])
   if (patch.birthday === '') patch.birthday = null
   if (patch.prefs && typeof patch.prefs !== 'object') delete patch.prefs
-  const row = must(await db.from('profiles').update(patch).eq('id', req.user.id).select().maybeSingle())
-  if (!row) return bad(res, 'Profile not found', 404)
-  res.json(row)
+  res.json(must(await db.from('profiles').update(patch).eq('id', req.user.id).select().single()))
 }))
 
 // Explicit columns: the studio's internal notes and tailor assignments are never sent to customers.
-const MY_ORDER = 'id,order_no,type,stage,status,total_ngn,paid_ngn,due_date,delivered_on,details,measurements,inspiration_urls,items,created_at,product_id,size,share_token,priority,archived,products(name,images)'
+const MY_ORDER_BASE = 'id,order_no,type,stage,status,total_ngn,paid_ngn,due_date,delivered_on,details,measurements,inspiration_urls,items,created_at,product_id,size,share_token,priority,archived,products(name,images)'
+// New columns are only asked for once migration_v7.sql has been run, so customers are never locked out by a missing column.
+const myCols = async () => [MY_ORDER_BASE, (await hasV7()) ? V7_ORDER_COLS : '', (await hasV8()) ? V8_ORDER_COLS : ''].filter(Boolean).join(',')
+const ACTIVE = (o) => !['completed', 'cancelled'].includes(o.status)
+async function withTimelines(orders, userId) {
+  if (!orders.some((o) => o.event_date)) return orders
+  const [cfg, m] = await Promise.all([getSetting('timeline'), db.from('measurement_profiles').select('id', { count: 'exact', head: true }).eq('client_id', userId)])
+  const today = todayLagos(), hasM = (m.count || 0) > 0
+  return orders.map((o) => (o.event_date ? { ...o, timeline: buildTimeline({ ...o, occasion: o.details?.occasion }, { today, config: cfg, measurementsDone: hasM, depositPaid: Number(o.paid_ngn) > 0 }) } : o))
+}
 r.get('/orders', requireAuth, wrap(async (req, res) => {
-  res.json(must(await db.from('orders').select(MY_ORDER).eq('client_id', req.user.id).order('created_at', { ascending: false })))
+  res.json(await withTimelines(must(await db.from('orders').select(await myCols()).eq('client_id', req.user.id).order('created_at', { ascending: false })), req.user.id))
 }))
 
 // One order with its timeline, fitting media and payments.
 r.get('/orders/:id', requireAuth, wrap(async (req, res) => {
-  const o = must(await db.from('orders').select(MY_ORDER).eq('id', req.params.id).eq('client_id', req.user.id).maybeSingle())
-  if (!o) return bad(res, 'Order not found', 404)
-  const [events, media, pays] = await Promise.all([
+  const o0 = must(await db.from('orders').select(await myCols()).eq('id', req.params.id).eq('client_id', req.user.id).maybeSingle())
+  if (!o0) return bad(res, 'Order not found', 404)
+  const o = (await withTimelines([o0], req.user.id))[0]
+  const [events, media, pays, agr] = await Promise.all([
     db.from('order_events').select('id,kind,title,detail,created_at').eq('order_id', o.id).neq('kind', 'note').order('created_at', { ascending: false }).limit(60),
     db.from('fitting_media').select('*').eq('order_id', o.id).order('created_at', { ascending: false }),
     db.from('payments').select('reference,amount_ngn,paid_at,method').eq('order_id', o.id).eq('status', 'success').order('paid_at', { ascending: false }),
+    (await hasAgreements()) ? db.from('agreements').select('id,kind,status,version,title,sent_at,expires_at,responded_at,snapshot').eq('order_id', o.id).eq('client_id', req.user.id).neq('status', 'superseded').order('created_at', { ascending: false }) : { data: [] },
   ])
-  res.json({ ...o, events: events.data || [], media: media.data || [], payments: pays.data || [] })
+  const agreements = (agr.data || []).map(({ snapshot, ...a }) => ({ ...a, status: a.status === 'pending' && a.expires_at && Date.parse(a.expires_at) < Date.now() ? 'expired' : a.status, summary: snapshot?.total_ngn ? { total_ngn: snapshot.total_ngn, deposit_ngn: snapshot.deposit_ngn } : null }))
+  res.json({ ...o, events: events.data || [], media: media.data || [], payments: pays.data || [], agreements })
 }))
 
 r.get('/orders/:id/invoice', requireAuth, wrap(async (req, res) => {
@@ -47,19 +60,59 @@ r.get('/orders/:id/invoice', requireAuth, wrap(async (req, res) => {
   res.json({ ...(await buildInvoice(o)), share_token: o.share_token })
 }))
 
+// "Order again" / "Alter this": a new request copied from a delivered piece, in two taps.
+r.post('/orders/:id/repeat', requireAuth, wrap(async (req, res) => {
+  if (!(await hasV8())) return bad(res, 'This feature is not switched on yet.', 503)
+  const kind = req.body?.kind
+  const src = must(await db.from('orders').select('*').eq('id', req.params.id).eq('client_id', req.user.id).maybeSingle())
+  const existing = src ? must(await db.from('orders').select('id,order_kind,status').eq('repeat_of', src.id).in('status', OPEN)) : []
+  const e = eligibility(src, req.user.id, kind, existing)
+  if (!e.ok) return bad(res, e.error, e.status)
+  if (e.duplicate) return res.json({ id: e.duplicate.id, existing: true })
+  const latest = (await db.from('measurement_profiles').select('values,created_at').eq('client_id', req.user.id).order('created_at', { ascending: false }).limit(1)).data?.[0] || null
+  const b = buildRepeatOrder(src, { kind, note: req.body?.note, latestProfile: latest, eventDate: req.body?.event_date })
+  if (!b.ok) return bad(res, b.error)
+  const row = must(await db.from('orders').insert(b.row).select('id,order_no').single())
+  await addEvent(row.id, { kind: 'created', title: b.eventTitle, detail: b.stale ? `Measurements are about ${b.ageMonths} months old. Please re-measure.` : null, actor: req.profile?.full_name })
+  await writeAudit({ actor: { id: req.user.id, full_name: req.profile?.full_name, role: 'client' }, action: `order.${kind}`, entity: 'orders', entityId: row.id, summary: `${req.profile?.full_name || 'A customer'} asked for ${kind === 'alteration' ? 'an alteration' : 'a repeat'} of ${orderCode(src)}`, ip: req.ip })
+  res.status(201).json({ id: row.id, order_no: row.order_no, stale: b.stale, ageMonths: b.ageMonths })
+}))
+
+// The client tells us the date of their event; the countdown works backwards from it.
+r.patch('/orders/:id/event', requireAuth, wrap(async (req, res) => {
+  if (!(await hasV7())) return bad(res, 'This feature is not switched on yet.', 503)
+  const { event_date, event_name } = req.body || {}
+  const today = todayLagos()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(event_date || '') || Number.isNaN(Date.parse(event_date))) return bad(res, 'Choose the date of your event.')
+  if (event_date < today) return bad(res, 'That date has already passed.')
+  if (Date.parse(event_date) - Date.parse(today) > 3 * 366 * 864e5) return bad(res, 'Choose a date within the next three years.')
+  const o = must(await db.from('orders').select('id,order_no,client_id,status,event_date,archived').eq('id', req.params.id).eq('client_id', req.user.id).maybeSingle())
+  if (!o) return bad(res, 'Order not found', 404)
+  if (o.archived || ['completed', 'cancelled'].includes(o.status)) return bad(res, 'This order is closed.')
+  const name = String(event_name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null
+  must(await db.from('orders').update({ event_date, event_name: name }).eq('id', o.id))
+  await addEvent(o.id, { kind: 'status', title: o.event_date ? `Event date changed to ${event_date}` : `Event date set to ${event_date}`, detail: name, actor: req.profile?.full_name })
+  await writeAudit({ actor: { id: req.user.id, full_name: req.profile?.full_name, role: 'client' }, action: 'order.event_date', entity: 'orders', entityId: o.id, summary: `${req.profile?.full_name || 'A customer'} set the event date for ${orderCode(o)} to ${event_date}`, before: { event_date: o.event_date }, after: { event_date, event_name: name }, ip: req.ip })
+  const [cfg, m] = await Promise.all([getSetting('timeline'), db.from('measurement_profiles').select('id', { count: 'exact', head: true }).eq('client_id', req.user.id)])
+  const full = must(await db.from('orders').select(await myCols()).eq('id', o.id).maybeSingle())
+  res.json((await withTimelines([full], req.user.id))[0])
+}))
+
 // A compact home screen for the client dashboard.
 r.get('/me/dashboard', requireAuth, wrap(async (req, res) => {
   const today = ymd(new Date())
   const [orders, next, media, unread, gifts] = await Promise.all([
-    db.from('orders').select(MY_ORDER).eq('client_id', req.user.id).order('created_at', { ascending: false }),
+    (async () => db.from('orders').select(await myCols()).eq('client_id', req.user.id).order('created_at', { ascending: false }))(),
     db.from('bookings').select('*').eq('user_id', req.user.id).gte('date', today).neq('status', 'cancelled').order('date').order('slot').limit(3),
     db.from('fitting_media').select('*, orders!inner(client_id)').eq('orders.client_id', req.user.id).order('created_at', { ascending: false }).limit(6),
     db.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', req.user.id).eq('read', false),
     db.from('gift_cards').select('balance_ngn').eq('buyer_id', req.user.id).eq('status', 'active'),
   ])
-  const all = must(orders)
+  const all = await withTimelines(must(orders), req.user.id)
+  const waiting = (await hasAgreements()) ? ((await db.from('agreements').select('id,kind,order_id,order_code,title,expires_at').eq('client_id', req.user.id).eq('status', 'pending').order('created_at', { ascending: false })).data || []).filter((a) => !a.expires_at || Date.parse(a.expires_at) > Date.now()) : []
   res.json({
     orders: all,
+    waiting,
     appointments: next.data || [],
     media: (media.data || []).map(({ orders: _o, ...m }) => m),
     unread: unread.count || 0,
@@ -135,6 +188,7 @@ r.post('/orders', requireAuth, wrap(async (req, res) => {
       inspiration_urls: (b.inspiration_urls || []).slice(0, 10),
       due_date: b.due_date || null,
     })
+    if (/^\d{4}-\d{2}-\d{2}$/.test(b.event_date || '') && (await hasV7())) Object.assign(row, { event_date: b.event_date, requires_contract: b.details?.occasion === 'Bridal' })
   }
   res.status(201).json(must(await db.from('orders').insert(row).select().single()))
 }))

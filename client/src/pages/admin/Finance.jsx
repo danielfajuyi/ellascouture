@@ -7,6 +7,10 @@ import { useToast } from '../../context/ToastContext'
 import { api } from '../../lib/api'
 import { downloadCsv, fmtDate, naira, ymd } from '../../lib/format'
 import { orderNo } from '../../lib/orders'
+import ReceiptField from '../../components/ReceiptField'
+import Icon from '../../components/ui/Icon'
+import Profitability from './Profitability'
+import TaxReport from './TaxReport'
 
 const EXP = ['Materials', 'Labour', 'Rent', 'Utilities', 'Marketing', 'Transport', 'Equipment', 'Other']
 const INC = ['Order payment', 'Gift card', 'Alteration', 'Other']
@@ -16,7 +20,8 @@ export default function Finance() {
   const [tab, setTab] = useState('overview'), [an, setAn] = useState(null), [err, setErr] = useState('')
   const now = new Date(), [from, setFrom] = useState(ymd(new Date(now.getFullYear(), now.getMonth(), 1))), [to, setTo] = useState(ymd(now))
   const [tx, setTx] = useState(null), [sum, setSum] = useState(null), [pays, setPays] = useState(null), [edit, setEdit] = useState(null), [type, setType] = useState('all')
-  const loadAn = () => api('/admin/analytics').then(setAn).catch((e) => setErr(e.message))
+  const [owed, setOwed] = useState(null)
+  const loadAn = () => { api('/admin/analytics').then(setAn).catch((e) => setErr(e.message)); api('/admin/vendors').then((v) => setOwed(v.totals?.owed ?? null)).catch(() => {}) }
   const loadLedger = () => Promise.all([api(`/admin/transactions?from=${from}&to=${to}`), api(`/admin/finance/summary?from=${from}&to=${to}`)]).then(([t, s]) => { setTx(t); setSum(s) }).catch((e) => setErr(e.message))
   useEffect(() => { loadAn() }, [])
   useEffect(() => { loadLedger() }, [from, to])
@@ -26,14 +31,14 @@ export default function Finance() {
   const preset = (k) => { const d = new Date(); if (k === 'month') { setFrom(ymd(new Date(d.getFullYear(), d.getMonth(), 1))); setTo(ymd(d)) } if (k === 'last') { setFrom(ymd(new Date(d.getFullYear(), d.getMonth() - 1, 1))); setTo(ymd(new Date(d.getFullYear(), d.getMonth(), 0))) } if (k === 'year') { setFrom(`${d.getFullYear()}-01-01`); setTo(ymd(d)) } }
 
   async function save() {
-    try { const b = { ...edit, amount_ngn: Number(edit.amount_ngn) }; await api(edit.id ? `/admin/transactions/${edit.id}` : '/admin/transactions', { method: edit.id ? 'PATCH' : 'POST', body: b }); toast('Saved'); setEdit(null); loadLedger(); loadAn() } catch (e) { setEdit({ ...edit, err: e.message }) }
+    try { const b = { ...edit, amount_ngn: Number(edit.amount_ngn), vat_ngn: Number(edit.vat_ngn) || 0, receipt_url: edit.receipt_url || null }; delete b.err; await api(edit.id ? `/admin/transactions/${edit.id}` : '/admin/transactions', { method: edit.id ? 'PATCH' : 'POST', body: b }); toast('Saved'); setEdit(null); loadLedger(); loadAn() } catch (e) { setEdit({ ...edit, err: e.message }) }
   }
   const del = async (t) => { if (!confirm('Delete this entry?')) return; await api(`/admin/transactions/${t.id}`, { method: 'DELETE' }); toast('Deleted'); loadLedger(); loadAn() }
 
   return (
     <Page kicker="Money in & out" title="Finance" actions={<Btn variant="gold" icon="plus" onClick={() => { setTab('ledger'); setEdit({ type: 'expense', category: 'Materials', amount_ngn: '', description: '', occurred_on: ymd(new Date()) }) }}>Add entry</Btn>}>
       {err && <Msg>{err}</Msg>}
-      <TabBar id="fin" value={tab} onChange={setTab} items={[['overview', 'Revenue'], ['ledger', 'Ledger'], ['payments', 'Payments']]} />
+      <TabBar id="fin" value={tab} onChange={setTab} items={[['overview', 'Revenue'], ['profit', 'Profitability'], ['tax', 'Tax & VAT'], ['ledger', 'Ledger'], ['payments', 'Payments']]} />
 
       {tab === 'overview' && (!an ? <Loading rows={3} h={130} /> : (
         <div className="vs" style={{ '--g': '16px' }}>
@@ -44,6 +49,7 @@ export default function Finance() {
             <Stat icon="calendar" tone="sky" label="This month" value={an.thisMonth} money foot={`Expenses ${naira(an.expensesMonth)}`} />
             <Stat icon="clock" tone="plum" label="This week" value={an.thisWeek} money />
             <Stat icon="wallet" tone="amber" label="Last month" value={an.lastMonth} money />
+            {owed != null && <Stat icon="box" tone={owed > 0 ? 'rose' : 'sage'} label="Owed to suppliers" value={owed} money foot="For goods already received" />}
           </div>
           <Card title="Revenue trend · last 6 months" big action={<div className="legend"><span><i style={{ background: 'var(--gold)' }} />Income</span><span><i style={{ background: 'var(--fg)', opacity: .3 }} />Expenses</span></div>}><TrendBars data={an.trend} height={240} /></Card>
           <div className="g2">
@@ -55,6 +61,9 @@ export default function Finance() {
         </div>
       ))}
 
+      {tab === 'profit' && <Profitability />}
+      {tab === 'tax' && <TaxReport />}
+
       {tab === 'ledger' && (
         <div className="vs" style={{ '--g': '16px' }}>
           <div className="hs wrapx"><Seg id="lp" value="" onChange={preset} items={[['month', 'This month'], ['last', 'Last month'], ['year', 'This year']]} /><div style={{ width: 160 }}><Field label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div style={{ width: 160 }}><Field label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div><span className="sp" /><Btn variant="ghost" icon="download" onClick={() => downloadCsv(`ledger-${from}-${to}.csv`, [['Date', 'Type', 'Category', 'Description', 'Amount'], ...shown.map((t) => [t.occurred_on, t.type, t.category, t.description, t.amount_ngn])])}>Export CSV</Btn></div>
@@ -62,7 +71,7 @@ export default function Finance() {
           <Seg id="lt" value={type} onChange={setType} items={[['all', 'All'], ['income', 'Income'], ['expense', 'Expenses']]} />
           {!tx ? <Loading /> : shown.length === 0 ? <Empty icon="wallet" title="No entries in this period" action={<Btn variant="gold" icon="plus" onClick={() => setEdit({ type: 'expense', category: 'Materials', amount_ngn: '', description: '', occurred_on: ymd(new Date()) })}>Add entry</Btn>} /> : (
             <Card pad={false}><div style={{ padding: '6px 20px' }}>{shown.map((t) => (
-              <div key={t.id} className="li"><span className="av sm" style={{ '--c': t.type === 'income' ? 'var(--t-sage)' : 'var(--t-rose)' }}>{t.type === 'income' ? '+' : '–'}</span><div className="t"><b>{t.description || t.category}</b><span>{t.category} · {fmtDate(t.occurred_on)}</span></div><b className="num" style={{ color: t.type === 'income' ? 'var(--t-sage)' : undefined }}>{t.type === 'income' ? '+' : '–'}{naira(t.amount_ngn)}</b><Btn size="sm" variant="ghost" icon="edit" onClick={() => setEdit({ ...t })} aria-label="Edit" /><Btn size="sm" variant="ghost" icon="trash" onClick={() => del(t)} aria-label="Delete" /></div>))}</div></Card>)}
+              <div key={t.id} className="li"><span className="av sm" style={{ '--c': t.type === 'income' ? 'var(--t-sage)' : 'var(--t-rose)' }}>{t.type === 'income' ? '+' : '–'}</span><div className="t"><b>{t.description || t.category}</b><span>{t.category} · {fmtDate(t.occurred_on)}</span></div>{t.receipt_url && <a href={t.receipt_url} target="_blank" rel="noreferrer" className="icon-bt" style={{ width: 34, height: 34 }} aria-label="View receipt"><Icon n="receipt" size={16} /></a>}{t.type === 'expense' && !t.receipt_url && Number(t.amount_ngn) >= 5000 && !/^(mat|task):/.test(t.reference || '') && <Chip sm tone="t-amber">Needs receipt</Chip>}<b className="num" style={{ color: t.type === 'income' ? 'var(--t-sage)' : undefined }}>{t.type === 'income' ? '+' : '–'}{naira(t.amount_ngn)}</b><Btn size="sm" variant="ghost" icon="edit" onClick={() => setEdit({ ...t })} aria-label="Edit" /><Btn size="sm" variant="ghost" icon="trash" onClick={() => del(t)} aria-label="Delete" /></div>))}</div></Card>)}
         </div>
       )}
 
@@ -77,6 +86,8 @@ export default function Finance() {
           <Field label="Amount" inputMode="decimal" affix="₦" value={edit.amount_ngn} onChange={(e) => setEdit({ ...edit, amount_ngn: e.target.value.replace(/[^\d.]/g, '') })} />
           <Select label="Category" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>{(edit.type === 'income' ? INC : EXP).map((c) => <option key={c}>{c}</option>)}</Select>
           <Field label="Description" value={edit.description || ''} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
+          {edit.type === 'expense' && <Field label="VAT charged by the supplier (optional)" inputMode="decimal" affix="₦" value={edit.vat_ngn || ''} onChange={(e) => setEdit({ ...edit, vat_ngn: e.target.value.replace(/[^\d.]/g, '') })} hint="Only if the receipt shows VAT. It reduces the VAT you owe." />}
+          {edit.type === 'expense' && <ReceiptField value={edit.receipt_url || ''} onChange={(u) => setEdit({ ...edit, receipt_url: u })} />}
           <Field label="Date" type="date" value={edit.occurred_on} onChange={(e) => setEdit({ ...edit, occurred_on: e.target.value })} />
           <Msg>{edit.err}</Msg>
         </div>}

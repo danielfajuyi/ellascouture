@@ -7,6 +7,7 @@ import Media from '../components/Media'
 import Marquee from '../components/Marquee'
 import Magnetic from '../components/Magnetic'
 import Reveal from '../components/Reveal'
+import ReviewsStrip from '../components/ReviewsStrip'
 import ProductCard from '../components/ProductCard'
 import { api } from '../lib/api'
 import Icon from '../components/ui/Icon'
@@ -63,6 +64,7 @@ export default function Home() {
             </motion.p>
             <motion.div className="row" style={{ marginTop: 40 }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.1, duration: 0.9 }}>
               <Magnetic><Link className="btn solid" to="/custom-order">Order a custom fit</Link></Magnetic>
+              <Link className="btn" to="/quote">Get a quote</Link>
               <Link className="btn" to="/shop">Shop ready-to-wear</Link>
             </motion.div>
           </div>
@@ -115,6 +117,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <ReviewsStrip />
 
       <section className="sec light" style={{ textAlign: 'center' }}>
         <div className="wrap">

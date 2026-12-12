@@ -21,6 +21,34 @@ export const RULES = [
   ['PATCH', /^\/team\/[^/]+$/, 'team.manage'],
   ['DELETE', /^\/team\/[^/]+$/, 'team.manage'],
 
+  // --- phase 2: costing, tax, purchasing, reviews (money first, so these match before the generic order rules) ---
+  ['*', /^\/orders\/[^/]+\/costs$/, 'finance'],
+  ['GET', /^\/(costing|tax-report)$/, 'finance'],
+  ['POST', /^\/purchase-orders\/[^/]+\/pay$/, 'finance'],
+  ['DELETE', /^\/(vendors|purchase-orders)\/[^/]+$/, 'inventory.delete'],
+  ['*', /^\/(vendors|purchase-orders|purchasing)(\/|$)/, 'purchasing'],
+  ['DELETE', /^\/reviews\/[^/]+$/, 'orders.delete'],
+  ['*', /^\/reviews(\/|$)/, 'reviews'],
+
+  // --- phase 3: quotes, agreements, contracts (before the generic order rules so they match first) ---
+  ['GET', /^\/contract-templates$/, any('contracts.manage', 'agreements')],
+  ['*', /^\/contract-templates(\/|$)/, 'contracts.manage'],
+  ['*', /^\/orders\/[^/]+\/agreements$/, 'agreements'],
+  ['*', /^\/agreements(\/|$)/, 'agreements'],
+  ['*', /^\/quote-requests(\/|$)/, 'quotes'],
+  ['GET', /^\/orders\/[^/]+\/timeline$/, any('orders', 'orders.assigned')],
+
+  // --- phase 4: measurement requests, moodboard, design library ---
+  ['*', /^\/measurement-requests(\/|$)/, 'customers'],
+  ['GET', /^\/orders\/[^/]+\/moodboard$/, any('orders', 'orders.assigned')],
+  ['POST', /^\/orders\/[^/]+\/moodboard\/pins$/, any('orders', 'orders.assigned')],
+  ['POST', /^\/mood-pins\/[^/]+\/comments$/, any('orders', 'orders.assigned')],
+  ['DELETE', /^\/mood-pins\/[^/]+$/, any('orders', 'orders.assigned')],
+  ['GET', /^\/library$/, 'library.view'],
+  ['GET', /^\/orders\/[^/]+\/library$/, 'library.view'],
+  ['*', /^\/orders\/[^/]+\/library(\/|$)/, 'library.edit'],
+  ['*', /^\/library(\/|$)/, 'library.edit'],
+
   // --- customers ---
   ['GET', /^\/search$/, 'customers'],
   ['DELETE', /^\/clients\/[^/]+$/, 'customers.delete'],

@@ -5,6 +5,8 @@ import Home from './pages/Home'
 import Shop from './pages/Shop'
 import Product from './pages/Product'
 import CustomOrder from './pages/CustomOrder'
+import Quote from './pages/Quote'
+import Measure from './pages/Measure'
 import GiftCards from './pages/GiftCards'
 import Booking from './pages/Booking'
 import Contact from './pages/Contact'
@@ -17,6 +19,8 @@ import ResetPassword from './pages/ResetPassword'
 import PaymentCallback from './pages/PaymentCallback'
 import Receipt from './pages/Receipt'
 import PublicInvoice from './pages/PublicInvoice'
+import Reviews from './pages/Reviews'
+import Review from './pages/Review'
 import ClientLayout from './pages/client/ClientLayout'
 import ClientHome from './pages/client/Home'
 import { OrderList as ClientOrders, OrderDetail as ClientOrder } from './pages/client/Orders'
@@ -24,6 +28,7 @@ import ClientMeasure from './pages/client/Measurements'
 import ClientPayments from './pages/client/Payments'
 import ClientFittings from './pages/client/Fittings'
 import ClientGifts from './pages/client/Gifts'
+import ClientAgreement from './pages/client/Agreement'
 import ClientUpdates from './pages/client/Updates'
 import ClientProfile from './pages/client/Profile'
 import AdminAuth from './pages/admin/AdminAuth'
@@ -41,6 +46,10 @@ import Inventory from './pages/admin/Inventory'
 import Finance from './pages/admin/Finance'
 import Inbox from './pages/admin/Inbox'
 import FollowUps from './pages/admin/FollowUps'
+import Purchasing from './pages/admin/Purchasing'
+import ReviewsAdmin from './pages/admin/Reviews'
+import QuotesAdmin from './pages/admin/Quotes'
+import LibraryAdmin from './pages/admin/Library'
 import AuditLog from './pages/admin/AuditLog'
 import Need from './components/Need'
 
@@ -53,10 +62,15 @@ export default function App() {
         <Route path="shop" element={<Shop />} />
         <Route path="shop/:slug" element={<Product />} />
         <Route path="custom-order" element={<CustomOrder />} />
+        <Route path="quote" element={<Quote />} />
+        <Route path="quote/:token" element={<Quote />} />
+        <Route path="measure/:token" element={<Measure />} />
         <Route path="gift-cards" element={<GiftCards />} />
         <Route path="booking" element={<Booking />} />
         <Route path="contact" element={<Contact />} />
         <Route path="about" element={<About />} />
+        <Route path="reviews" element={<Reviews />} />
+        <Route path="review/:token" element={<Review />} />
         <Route path="gallery" element={<Gallery />} />
         <Route path="login" element={<Login />} />
         <Route path="auth/callback" element={<AuthCallback />} />
@@ -68,6 +82,7 @@ export default function App() {
         <Route index element={<ClientHome />} />
         <Route path="orders" element={<ClientOrders />} />
         <Route path="orders/:id" element={<ClientOrder />} />
+        <Route path="agreements/:id" element={<ClientAgreement />} />
         <Route path="measurements" element={<ClientMeasure />} />
         <Route path="payments" element={<ClientPayments />} />
         <Route path="fittings" element={<ClientFittings />} />
@@ -96,6 +111,10 @@ export default function App() {
         <Route path="inventory" element={<Need perm="inventory.view"><Inventory /></Need>} />
         <Route path="finance" element={<Need perm="finance"><Finance /></Need>} />
         <Route path="inbox" element={<Need perm="inbox"><Inbox /></Need>} />
+        <Route path="purchasing" element={<Need perm="purchasing"><Purchasing /></Need>} />
+        <Route path="reviews" element={<Need perm="reviews"><ReviewsAdmin /></Need>} />
+        <Route path="quotes" element={<Need perm={['quotes', 'agreements']}><QuotesAdmin /></Need>} />
+        <Route path="library" element={<Need perm="library.view"><LibraryAdmin /></Need>} />
         <Route path="activity" element={<Need perm="audit"><AuditLog /></Need>} />
         <Route path="tasks" element={<Navigate to="/admin/team" replace />} />
         <Route path="messages" element={<Navigate to="/admin/inbox" replace />} />

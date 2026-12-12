@@ -37,7 +37,7 @@ function Footer() {
       <div className="wrap">
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))' }}>
           <div><img src={b.logo || '/logo.png'} alt="Ella’s Couture" className="foot-logo" /><p className="muted" style={{ marginTop: 16, maxWidth: 260 }}>{b.address || 'Abuja, Nigeria'}</p>{b.hours && <p className="muted" style={{ marginTop: 8, fontSize: 13 }}>{b.hours}</p>}</div>
-          <div className="fcol"><span className="kicker">Explore</span><Link to="/shop">Shop</Link><Link to="/custom-order">Custom Order</Link><Link to="/gift-cards">Gift Cards</Link><Link to="/gallery">Gallery</Link></div>
+          <div className="fcol"><span className="kicker">Explore</span><Link to="/shop">Shop</Link><Link to="/custom-order">Custom Order</Link><Link to="/quote">Get a Quote</Link><Link to="/gift-cards">Gift Cards</Link><Link to="/gallery">Gallery</Link><Link to="/reviews">Reviews</Link></div>
           <div className="fcol"><span className="kicker">Studio</span><Link to="/about">About</Link><Link to="/booking">Book a consultation</Link><Link to="/contact">Contact</Link><Link to="/dashboard">My Atelier</Link></div>
           <div className="fcol"><span className="kicker">Talk to us</span>{wa && <a href={`https://wa.me/${wa}`}>WhatsApp</a>}{b.phone && <a href={`tel:${b.phone}`}>{b.phone}</a>}{b.email && <a href={`mailto:${b.email}`}>{b.email}</a>}{b.instagram && <a href={`https://instagram.com/${String(b.instagram).replace('@', '')}`}>Instagram</a>}</div>
         </div>

@@ -7,7 +7,7 @@ import { balance, orderNo, orderTitle } from '../../lib/orders'
 import { fireConfetti } from '../../components/ui/Confetti'
 
 // Pay the balance (or part of it) with Paystack, or apply a gift card.
-export default function PaySheet({ order, onClose, onDone }) {
+export default function PaySheet({ order, deposit = 0, onClose, onDone }) {
   const [amt, setAmt] = useState(''), [code, setCode] = useState(''), [busy, setBusy] = useState(''), [err, setErr] = useState(''), [ok, setOk] = useState('')
   if (!order) return <Sheet open={false} />
   const due = balance(order), total = Number(order.total_ngn || 0), paid = Number(order.paid_ngn || 0)
@@ -22,6 +22,7 @@ export default function PaySheet({ order, onClose, onDone }) {
       </div>
       <div className="vs" style={{ '--g': '14px' }}>
         <div className="hs wrapx" style={{ '--g': '8px' }}>
+          {deposit > 0 && paid < deposit && deposit < due && <button className={`pick ${Number(amt) === Math.round(deposit - paid) ? 'on' : ''}`} onClick={() => setAmt(String(Math.round(deposit - paid)))}>Deposit · {naira(Math.round(deposit - paid))}</button>}
           <button className={`pick ${!amt ? 'on' : ''}`} onClick={() => setAmt('')}>Full balance</button>
           {due > 1 && <button className={`pick ${Number(amt) === Math.round(due / 2) ? 'on' : ''}`} onClick={() => setAmt(String(Math.round(due / 2)))}>Half · {naira(Math.round(due / 2))}</button>}
         </div>

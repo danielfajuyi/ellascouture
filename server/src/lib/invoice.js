@@ -23,6 +23,9 @@ export async function buildInvoice(order) {
     number: `${inv.prefix || 'EC'}-${String(order.order_no || 0).padStart(4, '0')}`,
     order_code: orderCode(order), issued_on: String(order.created_at || '').slice(0, 10), due_on: order.due_date || null,
     status: total > 0 && paid >= total ? 'paid' : paid > 0 ? 'part' : 'unpaid',
+    // a second currency, shown for reference at the rate saved on this invoice (payment stays in naira)
+    currency: order.inv_currency && order.inv_currency !== 'NGN' && Number(order.inv_rate) > 0 ? { code: order.inv_currency, rate: Number(order.inv_rate), rate_on: order.inv_rate_on || null } : null,
+    lang: order.inv_lang || 'en',
     business, terms: inv.terms, footer_note: inv.footer_note,
     bank: inv.account_number ? { bank_name: inv.bank_name, account_name: inv.account_name, account_number: inv.account_number } : null,
     customer: { name: order.profiles?.full_name || 'Customer', phone: order.profiles?.phone || '' },

@@ -12,6 +12,13 @@ import studioRoutes from './routes/studio.js'
 import gateRoutes from './routes/gate.js'
 import staffRoutes from './routes/staff.js'
 import followupRoutes from './routes/followups.js'
+import moneyRoutes from './routes/money.js'
+import reviewsAdmin, { publicReviews } from './routes/reviews.js'
+import agreementsAdmin, { clientAgreements } from './routes/agreements.js'
+import quotesAdmin, { publicQuotes } from './routes/quotes.js'
+import measureAdmin, { publicMeasure } from './routes/measureRequests.js'
+import moodAdmin, { clientMood } from './routes/moodboard.js'
+import libraryAdmin from './routes/library.js'
 import cronRoutes from './routes/cron.js'
 
 // The Express app, shared by the local server (index.js) and Vercel (api/index.js at the project root).
@@ -28,6 +35,11 @@ app.post('/api/payments/webhook', express.raw({ type: '*/*' }), webhook)
 app.use(express.json({ limit: '1mb' }))
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, paystack: Boolean(process.env.PAYSTACK_SECRET_KEY) }))
+app.use('/api', publicReviews)
+app.use('/api', publicQuotes)
+app.use('/api', clientAgreements)
+app.use('/api', publicMeasure)
+app.use('/api', clientMood)
 app.use('/api', publicRoutes)
 app.use('/api', configRoutes)
 app.use('/api/auth', authRoutes)
@@ -38,6 +50,13 @@ app.use('/api/admin-auth', adminAuthRoutes)
 app.use('/api/admin', gateRoutes)
 app.use('/api/admin', staffRoutes)
 app.use('/api/admin', followupRoutes)
+app.use('/api/admin', moneyRoutes)
+app.use('/api/admin', reviewsAdmin)
+app.use('/api/admin', quotesAdmin)
+app.use('/api/admin', agreementsAdmin)
+app.use('/api/admin', measureAdmin)
+app.use('/api/admin', moodAdmin)
+app.use('/api/admin', libraryAdmin)
 app.use('/api/admin', studioRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/cron', cronRoutes)

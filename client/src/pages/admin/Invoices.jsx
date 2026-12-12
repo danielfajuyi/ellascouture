@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Icon from '../../components/ui/Icon'
-import InvoicePaper from '../../components/InvoicePaper'
+import InvoiceView from '../../components/InvoiceView'
 import { Modal } from '../../components/ui/Sheet'
 import { Avatar, Btn, Chip, Empty, FChips, Loading, Page, SearchBox, Stat } from '../../components/ui/kit'
 import { useToast } from '../../context/ToastContext'
@@ -18,7 +18,7 @@ export default function Invoices() {
   const overdue = (o) => balance(o) > 0 && o.due_date && daysFrom(o.due_date) < 0
   const F = { all: ['All', () => true], unpaid: ['Unpaid', (o) => payState(o).k === 'unpaid'], part: ['Part-paid', (o) => payState(o).k === 'part'], overdue: ['Overdue', overdue], paid: ['Paid', (o) => payState(o).k === 'paid'] }
   const shown = useMemo(() => (orders || []).filter(F[f]?.[1] || (() => true)).filter((o) => !q || `${num(o)} ${o.profiles?.full_name}`.toLowerCase().includes(q.toLowerCase())), [orders, f, q, prefix])
-  const open = async (o) => { try { setInv({ ...(await api(`/admin/invoice/${o.id}`)), phone: o.profiles?.phone, name: o.profiles?.full_name }) } catch (e) { toast(e.message, { tone: 'rose' }) } }
+  const open = (o) => setInv({ id: o.id, phone: o.profiles?.phone, name: o.profiles?.full_name })
   const sum = (fn) => (orders || []).filter(fn).reduce((s, o) => s + balance(o), 0)
   const link = inv ? `${location.origin}/invoice/${inv.share_token}` : ''
   return (
@@ -38,10 +38,7 @@ export default function Invoices() {
               <tr key={o.id} className="click" onClick={() => open(o)}><td><b>{num(o)}</b></td><td><div className="hs"><Avatar name={o.profiles?.full_name} size="sm" />{o.profiles?.full_name}</div></td><td className="mute2">{orderTitle(o)}</td><td className="r num">{naira(o.total_ngn)}</td><td className="r num" style={{ color: balance(o) ? 'var(--t-rose)' : undefined }}>{naira(balance(o))}</td><td>{o.due_date ? fmtDate(o.due_date, { day: 'numeric', month: 'short' }) : '—'}</td><td>{overdue(o) ? <Chip sm tone="t-rose">Overdue</Chip> : <Chip sm tone={p.tone}>{p.label}</Chip>}</td></tr>) })}</tbody></table>
         </div>
       )}
-      <Modal open={!!inv} onClose={() => setInv(null)} title="Invoice" sub={inv?.number}
-        foot={<><Btn variant="ghost" icon="copy" onClick={() => { navigator.clipboard?.writeText(link); toast('Link copied') }}>Copy link</Btn>{inv?.phone && <a className="bt" href={waLink(inv.phone, `Hello ${inv.name?.split(' ')[0]}, here is your invoice ${inv.number}: ${link}`)} target="_blank" rel="noreferrer"><Icon n="whatsapp" />WhatsApp</a>}<Btn variant="pri" icon="print" onClick={() => window.open(link, '_blank')}>Open / print</Btn></>}>
-        {inv && <InvoicePaper inv={inv} />}
-      </Modal>
+      {inv && <InvoiceView orderId={inv.id} phone={inv.phone} name={inv.name} onClose={() => setInv(null)} />}
     </Page>
   )
 }

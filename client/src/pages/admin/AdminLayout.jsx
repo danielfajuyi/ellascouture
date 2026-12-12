@@ -17,9 +17,9 @@ export const useAdmin = () => useContext(Ctx)
 // [label, path, icon, exact?, permission(s) needed]. The server enforces the same rules; this only hides what you cannot use.
 const NAV = [
   ['Workspace', [['Dashboard', '/admin', 'home', true, 'dashboard'], ['Orders', '/admin/orders', 'orders', false, ['orders', 'orders.assigned']], ['Customers', '/admin/customers', 'users', false, 'customers'], ['Schedule', '/admin/schedule', 'calendar', false, ['schedule', 'schedule.mine']], ['Follow-ups', '/admin/followups', 'msg', false, 'followups']]],
-  ['Studio', [['Inventory', '/admin/inventory', 'box', false, 'inventory.view'], ['Products', '/admin/products', 'shirt', false, 'products.view'], ['Team', '/admin/team', 'team', false, ['team.manage', 'tasks.view', 'tasks.mine']]]],
+  ['Studio', [['Inventory', '/admin/inventory', 'box', false, 'inventory.view'], ['Products', '/admin/products', 'shirt', false, 'products.view'], ['Library', '/admin/library', 'layers', false, 'library.view'], ['Purchasing', '/admin/purchasing', 'bag', false, 'purchasing'], ['Team', '/admin/team', 'team', false, ['team.manage', 'tasks.view', 'tasks.mine']]]],
   ['Money', [['Invoices', '/admin/invoices', 'receipt', false, 'invoices'], ['Finance', '/admin/finance', 'wallet', false, 'finance']]],
-  ['Connect', [['Inbox', '/admin/inbox', 'inbox', false, 'inbox'], ['Activity', '/admin/activity', 'sparkle', false, 'audit'], ['Settings', '/admin/settings', 'settings', false, 'dashboard']]],
+  ['Connect', [['Inbox', '/admin/inbox', 'inbox', false, 'inbox'], ['Quotes', '/admin/quotes', 'receipt', false, ['quotes', 'agreements']], ['Reviews', '/admin/reviews', 'star', false, 'reviews'], ['Activity', '/admin/activity', 'sparkle', false, 'audit'], ['Settings', '/admin/settings', 'settings', false, 'dashboard']]],
 ]
 
 export default function AdminLayout() {
@@ -44,6 +44,7 @@ export default function AdminLayout() {
 
   const reqCount = parseInt(alerts.find((a) => a.id === 'req')?.title) || 0
   const fuCount = parseInt(alerts.find((a) => a.id === 'fu')?.title) || 0
+  const revCount = parseInt(alerts.find((a) => a.id === 'rev')?.title) || 0
   const navs = NAV.map(([sec, links]) => [sec, links.filter((l) => allowed(l[4]))]).filter(([, links]) => links.length)
   const flat = navs.flatMap(([, l]) => l)
   const canCreate = can('orders') || can('customers') || can('schedule')
@@ -60,7 +61,7 @@ export default function AdminLayout() {
 
   const Link = ({ t, to, ic, end }) => (
     <NavLink to={to} end={end} className={({ isActive }) => cx('rail-link', isActive && 'on')} title={t}>
-      <Icon n={ic} /><span>{t === 'Team' && staff === 'tailor' ? 'My tasks' : t}</span>{t === 'Orders' && reqCount > 0 && can('orders') && <b className="rbadge">{reqCount}</b>}{t === 'Follow-ups' && fuCount > 0 && <b className="rbadge">{fuCount}</b>}
+      <Icon n={ic} /><span>{t === 'Team' && staff === 'tailor' ? 'My tasks' : t}</span>{t === 'Orders' && reqCount > 0 && can('orders') && <b className="rbadge">{reqCount}</b>}{t === 'Follow-ups' && fuCount > 0 && <b className="rbadge">{fuCount}</b>}{t === 'Reviews' && revCount > 0 && <b className="rbadge">{revCount}</b>}
     </NavLink>
   )
 

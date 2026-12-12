@@ -9,13 +9,14 @@ export const ALL_PERMS = [
   'dashboard', 'finance', 'settings', 'settings.read', 'staff', 'audit',
   'customers', 'customers.delete', 'orders', 'orders.assigned', 'orders.delete', 'payments.record', 'invoices',
   'schedule', 'schedule.mine', 'inventory.view', 'inventory.edit', 'inventory.delete', 'products.view', 'products.edit',
-  'team.manage', 'tasks.view', 'tasks.mine', 'inbox', 'followups',
+  'team.manage', 'tasks.view', 'tasks.mine', 'inbox', 'followups', 'purchasing', 'reviews',
+  'quotes', 'agreements', 'contracts.manage', 'library.view', 'library.edit',
 ]
 
 const MATRIX = {
   owner: ALL_PERMS,
-  frontdesk: ['dashboard', 'settings.read', 'customers', 'orders', 'payments.record', 'invoices', 'schedule', 'inventory.view', 'inventory.edit', 'products.view', 'tasks.view', 'inbox', 'followups'],
-  tailor: ['dashboard', 'orders.assigned', 'tasks.mine', 'inventory.view', 'products.view', 'schedule.mine'],
+  frontdesk: ['dashboard', 'settings.read', 'customers', 'orders', 'payments.record', 'invoices', 'schedule', 'inventory.view', 'inventory.edit', 'products.view', 'tasks.view', 'inbox', 'followups', 'purchasing', 'reviews', 'quotes', 'agreements', 'library.view', 'library.edit'],
+  tailor: ['dashboard', 'orders.assigned', 'tasks.mine', 'inventory.view', 'products.view', 'schedule.mine', 'library.view'],
 }
 
 export function staffRoleOf(profile) {

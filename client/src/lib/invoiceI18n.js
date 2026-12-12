@@ -1,0 +1,17 @@
+// Invoice wording in the languages the studio offers. The studio's own text (payment terms, footer note, item names)
+// is shown exactly as written, so write it in the language you invoice in.
+export const LANGS = [['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['pt', 'Português']]
+export const CURRENCIES = [['NGN', '₦ Naira only'], ['USD', 'US dollars'], ['GBP', 'British pounds'], ['EUR', 'Euros'], ['CAD', 'Canadian dollars']]
+const LOCALE = { en: 'en-GB', fr: 'fr-FR', es: 'es-ES', pt: 'pt-PT' }
+
+export const T = {
+  en: { invoice: 'INVOICE', issued: 'Issued', due: 'Due', billTo: 'BILL TO', item: 'Item', price: 'Price', qty: 'Qty', amount: 'Amount', total: 'Total', paid: 'Paid', balance: 'Balance due', payments: 'PAYMENTS RECEIVED', bank: 'Pay by bank transfer', vat: 'VAT ({rate}%, included)', stampPaid: 'PAID', stampPart: 'PART-PAID', stampUnpaid: 'UNPAID', taxId: 'Tax ID', approx: 'Approx. in {code}', rateNote: 'Reference amounts in {code} at ₦{rate} per 1 {code}{date}. Payment is made in naira.', on: ' (rate of {d})' },
+  fr: { invoice: 'FACTURE', issued: 'Émise le', due: 'Échéance', billTo: 'FACTURÉ À', item: 'Article', price: 'Prix', qty: 'Qté', amount: 'Montant', total: 'Total', paid: 'Payé', balance: 'Solde à payer', payments: 'PAIEMENTS REÇUS', bank: 'Payer par virement bancaire', vat: 'TVA ({rate} %, incluse)', stampPaid: 'PAYÉE', stampPart: 'PAYÉE EN PARTIE', stampUnpaid: 'IMPAYÉE', taxId: 'N° fiscal', approx: 'Env. en {code}', rateNote: 'Montants indicatifs en {code} au taux de ₦{rate} pour 1 {code}{date}. Le paiement s’effectue en nairas.', on: ' (taux du {d})' },
+  es: { invoice: 'FACTURA', issued: 'Emitida', due: 'Vence', billTo: 'FACTURAR A', item: 'Artículo', price: 'Precio', qty: 'Cant.', amount: 'Importe', total: 'Total', paid: 'Pagado', balance: 'Saldo pendiente', payments: 'PAGOS RECIBIDOS', bank: 'Pagar por transferencia bancaria', vat: 'IVA ({rate} %, incluido)', stampPaid: 'PAGADA', stampPart: 'PAGO PARCIAL', stampUnpaid: 'PENDIENTE', taxId: 'ID fiscal', approx: 'Aprox. en {code}', rateNote: 'Importes de referencia en {code} a ₦{rate} por 1 {code}{date}. El pago se realiza en nairas.', on: ' (tipo del {d})' },
+  pt: { invoice: 'FATURA', issued: 'Emitida em', due: 'Vencimento', billTo: 'FATURAR A', item: 'Item', price: 'Preço', qty: 'Qtd.', amount: 'Valor', total: 'Total', paid: 'Pago', balance: 'Saldo a pagar', payments: 'PAGAMENTOS RECEBIDOS', bank: 'Pagar por transferência bancária', vat: 'IVA ({rate} %, incluído)', stampPaid: 'PAGA', stampPart: 'PAGA EM PARTE', stampUnpaid: 'EM ABERTO', taxId: 'NIF', approx: 'Aprox. em {code}', rateNote: 'Valores de referência em {code} a ₦{rate} por 1 {code}{date}. O pagamento é feito em nairas.', on: ' (taxa de {d})' },
+}
+export const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '')
+export const localeOf = (lang) => LOCALE[lang] || LOCALE.en
+export const dateIn = (lang, s, long = false) => (s ? new Date(`${String(s).slice(0, 10)}T12:00:00`).toLocaleDateString(localeOf(lang), long ? { day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+export const naira = (n, lang) => '₦' + Number(n || 0).toLocaleString(localeOf(lang), { maximumFractionDigits: 0 })
+export const foreign = (ngn, cur, lang) => (cur?.rate > 0 ? new Intl.NumberFormat(localeOf(lang), { style: 'currency', currency: cur.code }).format(Number(ngn || 0) / cur.rate) : '')

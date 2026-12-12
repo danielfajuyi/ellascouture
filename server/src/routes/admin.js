@@ -7,6 +7,15 @@ import { notifyPhone } from '../lib/notify.js'
 import { addEvent, tell } from '../lib/inbox.js'
 import { orderCode, cleanItems } from '../lib/invoice.js'
 import { assertOrderAccess, myNames, redactOrder } from '../lib/scope.js'
+import { cleanInvoiceOptions } from '../lib/invoiceOptions.js'
+import { hasV7, hasAgreements } from '../lib/schema.js'
+import { getSetting } from '../lib/settings.js'
+import { buildTimeline } from '../lib/timelineCore.js'
+import { contractGate, changedSince } from '../lib/agreementCore.js'
+import { todayLagos } from '../lib/dates.js'
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/
+const OVERRIDE_KEYS = ['measurements_by', 'start_by', 'first_fitting', 'final_fitting', 'ready']
 
 const r = Router()
 r.use(requireAdmin)
@@ -59,9 +68,20 @@ r.get('/orders', wrap(async (req, res) => {
   res.json(rows.map((o) => ({ ...redactOrder(o), fit: latest[o.client_id] || null })))
 }))
 r.patch('/orders/:id', wrap(async (req, res) => {
-  const patch = pick(req.body, ['stage', 'status', 'due_date', 'assigned_to', 'total_ngn', 'items', 'internal_notes', 'archived', 'priority', 'delivered_on', 'details'])
+  const patch = pick(req.body, ['stage', 'status', 'due_date', 'assigned_to', 'total_ngn', 'items', 'internal_notes', 'archived', 'priority', 'delivered_on', 'details', 'event_date', 'event_name', 'requires_contract', 'timeline_overrides'])
   if (req.staff === 'tailor') { await assertOrderAccess(req, req.params.id); for (const k of Object.keys(patch)) if (k !== 'stage') delete patch[k] }
-  for (const k of ['due_date', 'delivered_on']) if (patch[k] === '') patch[k] = null
+  const opts = cleanInvoiceOptions(req.body || {}) // invoice currency / language
+  if (opts.error) return bad(res, opts.error)
+  if (req.staff !== 'tailor') Object.assign(patch, opts.patch)
+  for (const k of ['due_date', 'delivered_on', 'event_date']) if (patch[k] === '') patch[k] = null
+  const v7Fields = ['event_date', 'event_name', 'requires_contract', 'timeline_overrides'].filter((k) => k in patch)
+  if (v7Fields.length) {
+    if (!(await hasV7())) return bad(res, 'Run server/supabase/migration_v7.sql in Supabase first (event dates).')
+    if (patch.event_date && !ISO.test(patch.event_date)) return bad(res, 'Enter the event date as a valid date.')
+    if ('event_name' in patch) patch.event_name = String(patch.event_name || '').trim().slice(0, 80) || null
+    if ('requires_contract' in patch) patch.requires_contract = patch.requires_contract === true
+    if ('timeline_overrides' in patch) patch.timeline_overrides = Object.fromEntries(Object.entries(patch.timeline_overrides && typeof patch.timeline_overrides === 'object' ? patch.timeline_overrides : {}).filter(([k, v]) => OVERRIDE_KEYS.includes(k) && ISO.test(v)))
+  }
   if (patch.assigned_to === '') patch.assigned_to = null
   if (patch.items !== undefined) {
     patch.items = cleanItems(patch.items)
@@ -74,6 +94,15 @@ r.patch('/orders/:id', wrap(async (req, res) => {
   if (patch.total_ngn && !patch.status && before.status === 'requested') patch.status = 'quoted' // pricing a request = sending a quote
   if (patch.status === 'completed' && !patch.delivered_on) patch.delivered_on = new Date().toISOString().slice(0, 10)
   const updated = must(await db.from('orders').update(patch).eq('id', req.params.id).select().single())
+  let agreementWarning = null
+  if (patch.total_ngn !== undefined && Number(patch.total_ngn || 0) !== Number(before.total_ngn || 0) && (await hasAgreements())) {
+    // A quote that was waiting for an answer is now out of date: withdraw it (the client cannot accept a stale price anyway).
+    const stale = await db.from('agreements').update({ status: 'superseded' }).eq('order_id', before.id).eq('status', 'pending').in('kind', ['quote', 'contract']).select('id,kind')
+    const agreed = (await db.from('agreements').select('id,kind,snapshot,status').eq('order_id', before.id).eq('status', 'agreed').in('kind', ['quote', 'contract'])).data || []
+    const moved = agreed.filter((a) => changedSince(a, updated))
+    if (stale.data?.length) await addEvent(before.id, { kind: 'agreement', title: 'Pending quote withdrawn because the price changed', actor: req.profile?.full_name })
+    if (moved.length) { agreementWarning = `The client already ${moved.some((a) => a.kind === 'contract') ? 'signed a contract' : 'accepted a quote'} at ₦${Number(moved[0].snapshot.total_ngn).toLocaleString('en-NG')}. Send a new one so the agreement matches the new price.`; await addEvent(before.id, { kind: 'agreement', title: 'Price changed after the client agreed', detail: `Was ₦${Number(moved[0].snapshot.total_ngn).toLocaleString('en-NG')}`, actor: req.profile?.full_name }) }
+  }
   const actor = req.profile?.full_name, piece = before.products?.name || before.details?.silhouette || 'outfit', code = orderCode(before)
   if (patch.stage && patch.stage !== before.stage) {
     await addEvent(before.id, { kind: 'stage', title: `Moved to ${patch.stage}`, detail: `From ${before.stage}`, actor })
@@ -94,10 +123,19 @@ r.patch('/orders/:id', wrap(async (req, res) => {
       template: process.env.WHATSAPP_STAGE_TEMPLATE, params: [name, piece, patch.stage],
     })
   }
-  res.json(req.staff === 'tailor' ? redactOrder({ ...updated, notified }) : { ...updated, notified })
+  res.json(req.staff === 'tailor' ? redactOrder({ ...updated, notified }) : { ...updated, notified, agreement_warning: agreementWarning })
 }))
 // Confirm: deduct materials atomically. If none are given, a product's bill of materials is used.
 r.post('/orders/:id/confirm', wrap(async (req, res) => {
+  // Bridal-style orders need a signed contract first (skipped until migration_v7.sql has been run).
+  const gateOrder = (await hasV7()) ? (await db.from('orders').select('id,requires_contract,production_started_on').eq('id', req.params.id).maybeSingle()).data : null
+  if (gateOrder?.requires_contract) {
+    const ag = (await hasAgreements()) ? (await db.from('agreements').select('kind,status').eq('order_id', gateOrder.id)).data || [] : []
+    const wantsOverride = Boolean(req.body?.override_reason) && req.staff === 'owner'
+    const g = contractGate(gateOrder, ag, { override: wantsOverride, reason: req.body?.override_reason })
+    if (!g.ok) return res.status(409).json({ error: g.error, code: 'contract_required' })
+    if (g.overridden) await addEvent(gateOrder.id, { kind: 'agreement', title: 'Production started without a signed contract', detail: String(req.body.override_reason).slice(0, 200), actor: req.profile?.full_name })
+  }
   let items = (Array.isArray(req.body?.materials) ? req.body.materials : []).filter((m) => m.material_id && Number(m.qty) > 0)
   if (!items.length) {
     const o = must(await db.from('orders').select('product_id').eq('id', req.params.id).maybeSingle())
@@ -105,7 +143,16 @@ r.post('/orders/:id/confirm', wrap(async (req, res) => {
   }
   const { error } = await db.rpc('confirm_order', { p_order: req.params.id, p_items: items })
   if (error) return bad(res, error.message.includes('materials_stock_check') ? 'Not enough stock for one of the materials.' : error.message)
+  if (gateOrder && !gateOrder.production_started_on) await db.from('orders').update({ production_started_on: todayLagos() }).eq('id', gateOrder.id) // starts the event countdown clock
   res.json({ ok: true, deducted: items.length })
+}))
+r.get('/orders/:id/timeline', wrap(async (req, res) => {
+  await assertOrderAccess(req, req.params.id)
+  if (!(await hasV7())) return res.json({ timeline: null })
+  const o = must(await db.from('orders').select('id,event_date,event_name,stage,status,paid_ngn,details,production_started_on,timeline_overrides,client_id,requires_contract').eq('id', req.params.id).maybeSingle())
+  if (!o) return bad(res, 'Order not found', 404)
+  const [cfg, m] = await Promise.all([getSetting('timeline'), db.from('measurement_profiles').select('id', { count: 'exact', head: true }).eq('client_id', o.client_id)])
+  res.json({ event_date: o.event_date, event_name: o.event_name, requires_contract: o.requires_contract, timeline: buildTimeline({ ...o, occasion: o.details?.occasion }, { today: todayLagos(), config: cfg, measurementsDone: (m.count || 0) > 0, depositPaid: Number(o.paid_ngn) > 0 }) })
 }))
 r.post('/orders/:id/media', wrap(async (req, res) => {
   await assertOrderAccess(req, req.params.id)
@@ -152,16 +199,18 @@ r.get('/materials', wrap(async (req, res) => {
   res.json(req.staff === 'tailor' ? rows.map(({ unit_cost_ngn, ...m }) => m) : rows)
 }))
 r.post('/materials', wrap(async (req, res) => {
-  const row = pick(req.body, ['name', 'category', 'unit', 'stock', 'reorder_level', 'unit_cost_ngn', 'notes'])
+  const row = pick(req.body, ['name', 'category', 'unit', 'stock', 'reorder_level', 'unit_cost_ngn', 'notes', 'vendor_id', 'reorder_qty'])
   if (!row.name?.trim()) return bad(res, 'Enter a material name')
-  for (const k of ['stock', 'reorder_level', 'unit_cost_ngn']) row[k] = num(row[k])
+  for (const k of ['stock', 'reorder_level', 'unit_cost_ngn', 'reorder_qty']) if (k in row) row[k] = num(row[k])
+  if (!row.vendor_id) delete row.vendor_id
   const m = must(await db.from('materials').insert(row).select().single())
   if (Number(m.stock) > 0) await db.from('stock_movements').insert({ material_id: m.id, delta: m.stock, reason: 'Opening stock' })
   res.status(201).json(m)
 }))
 r.patch('/materials/:id', wrap(async (req, res) => {
-  const patch = pick(req.body, ['name', 'category', 'unit', 'reorder_level', 'unit_cost_ngn', 'notes'])
-  for (const k of ['reorder_level', 'unit_cost_ngn']) if (k in patch) patch[k] = num(patch[k])
+  const patch = pick(req.body, ['name', 'category', 'unit', 'reorder_level', 'unit_cost_ngn', 'notes', 'vendor_id', 'reorder_qty'])
+  for (const k of ['reorder_level', 'unit_cost_ngn', 'reorder_qty']) if (k in patch) patch[k] = num(patch[k])
+  if ('vendor_id' in patch && !patch.vendor_id) patch.vendor_id = null
   res.json(must(await db.from('materials').update(patch).eq('id', req.params.id).select().single()))
 }))
 r.delete('/materials/:id', wrap(async (req, res) => {
@@ -210,7 +259,7 @@ r.delete('/tasks/:id', wrap(async (req, res) => {
 }))
 
 // ---- Finance
-const TX_FIELDS = ['type', 'category', 'amount_ngn', 'description', 'occurred_on']
+const TX_FIELDS = ['type', 'category', 'amount_ngn', 'description', 'occurred_on', 'receipt_url', 'vat_ngn']
 function checkTx(row, res) {
   if (!['income', 'expense'].includes(row.type)) return bad(res, 'Choose income or expense')
   if (!(Number(row.amount_ngn) > 0)) return bad(res, 'Enter an amount greater than zero')
@@ -346,7 +395,8 @@ r.post('/clients/:id/measurements', wrap(async (req, res) => {
 }))
 
 r.patch('/measurements/:id', wrap(async (req, res) => {
-  const patch = pick(req.body, ['name', 'values', 'photos', 'note'])
+  const patch = pick(req.body, ['name', 'values', 'photos', 'note', 'verified'])
+  if ('verified' in patch) patch.verified = patch.verified === true
   res.json(must(await db.from('measurement_profiles').update(patch).eq('id', req.params.id).select().single()))
 }))
 

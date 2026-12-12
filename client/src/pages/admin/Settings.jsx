@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Icon from '../../components/ui/Icon'
+import QuoteSettings from './QuoteSettings'
 import { Area, Btn, Card, Chip, Field, Loading, Msg, Page, Seg, Select, Switch, TabBar } from '../../components/ui/kit'
 import { useAuth } from '../../context/AuthContext'
 import { useConfig } from '../../context/ConfigContext'
@@ -13,11 +14,11 @@ import StaffAccess from './StaffAccess'
 import { setSound, soundEnabled, chime } from '../../lib/sound'
 
 // [key, label, permission needed (null = everyone on the team)]
-const ALL_TABS = [['business', 'Business', 'settings'], ['invoice', 'Invoices', 'settings'], ['measure', 'Measurements', 'settings'], ['followups', 'Follow-ups', 'settings'], ['messages', 'Messages', 'settings'], ['website', 'Website', 'settings'], ['team', 'Team access', 'staff'], ['security', 'Security', null], ['look', 'Appearance', null], ['account', 'Account', null]]
-const KIND_LABEL = { balance: ['Payment reminders', 'Unpaid balances that are overdue, due soon or on delivered orders'], ready: ['Ready to collect', 'Tell the customer their piece is finished'], delivery: ['Upcoming deliveries', 'Orders due in the next few days'], fitting: ['Fitting reminders', 'Appointments today and tomorrow'], reschedule: ['Moved fittings', 'A customer changed their appointment time'], birthday: ['Birthdays', 'Today and the next two days'], quote: ['Quote follow-ups', 'Quotes that have not been answered'], payment: ['Unfinished payments', 'Checkout started but not completed'], delivered: ['Thank-you notes', 'After an order is delivered'] }
-const TEMPLATE_LABEL = { balance: 'Payment reminder', balance_overdue: 'Payment reminder (overdue)', delivery: 'Upcoming delivery', ready: 'Ready to collect', fitting: 'Fitting reminder', reschedule: 'Fitting moved', birthday: 'Birthday', quote: 'Quote follow-up', payment: 'Unfinished payment', delivered: 'Thank you' }
-const VARS = ['name', 'amount', 'order', 'piece', 'date', 'time', 'type', 'link', 'business', 'balance_line']
-const SAMPLE = { name: 'Amaka', amount: '₦250,000', order: 'ORD-0001', piece: 'Mermaid lace gown', date: 'Fri 27 Nov', time: '14:00', type: 'fitting session', link: 'https://yourstudio.com/invoice/…', business: 'Ella’s Couture', balance_line: '₦250,000 is outstanding. ' }
+const ALL_TABS = [['business', 'Business', 'settings'], ['invoice', 'Invoices', 'settings'], ['measure', 'Measurements', 'settings'], ['followups', 'Follow-ups', 'settings'], ['messages', 'Messages', 'settings'], ['finance', 'Finance', 'settings'], ['quotes', 'Quotes & contracts', 'settings'], ['website', 'Website', 'settings'], ['team', 'Team access', 'staff'], ['security', 'Security', null], ['look', 'Appearance', null], ['account', 'Account', null]]
+const KIND_LABEL = { balance: ['Payment reminders', 'Unpaid balances that are overdue, due soon or on delivered orders'], ready: ['Ready to collect', 'Tell the customer their piece is finished'], delivery: ['Upcoming deliveries', 'Orders due in the next few days'], fitting: ['Fitting reminders', 'Appointments today and tomorrow'], reschedule: ['Moved fittings', 'A customer changed their appointment time'], birthday: ['Birthdays', 'Today and the next two days'], quote: ['Quote follow-ups', 'Quotes that have not been answered'], payment: ['Unfinished payments', 'Checkout started but not completed'], delivered: ['Review requests', 'Thank the customer and ask for a review, 2 to 30 days after delivery'], quote_draft: ['Unfinished quote requests', 'Someone filled in the quote form but did not send it'], approval: ['Waiting for approval', 'A quote, design or contract the customer has not answered'], event: ['Event dates at risk', 'The booking window for an event is closing or has closed'], measure: ['Measurements not entered', 'A measurement link was sent but not filled in'] }
+const TEMPLATE_LABEL = { balance: 'Payment reminder', balance_overdue: 'Payment reminder (overdue)', delivery: 'Upcoming delivery', ready: 'Ready to collect', fitting: 'Fitting reminder', reschedule: 'Fitting moved', birthday: 'Birthday', quote: 'Quote follow-up', payment: 'Unfinished payment', delivered: 'Thank you + review request', quote_draft: 'Unfinished quote request', approval: 'Waiting for approval', event: 'Event date at risk', measure: 'Measurement reminder' }
+const VARS = ['for_piece', 'what', 'event', 'days', 'ask', 'name', 'amount', 'order', 'piece', 'date', 'time', 'type', 'link', 'review_link', 'business', 'balance_line']
+const SAMPLE = { name: 'Amaka', amount: '₦250,000', order: 'ORD-0001', piece: 'Mermaid lace gown', date: 'Fri 27 Nov', time: '14:00', type: 'fitting session', link: 'https://yourstudio.com/invoice/…', review_link: 'https://yourstudio.com/review/…', business: 'Ella’s Couture', balance_line: '₦250,000 is outstanding. ' }
 const preview = (t) => String(t || '').replace(/\{(\w+)\}/g, (_, k) => SAMPLE[k] ?? '').replace(/\s+([.,!?])/g, '$1').trim()
 const CATS = ['Runway', 'Bridal', 'Evening', 'Casual', 'Behind the scenes']
 
@@ -32,7 +33,7 @@ export default function Settings() {
   const up = (sec, k) => async (e) => { const f = e.target.files[0]; if (!f) return; try { set(sec, k, await uploadImage(f)) } catch (er) { setErr(er.message) } }
   if (owner && !s) return <Page kicker="Make it yours" title="Settings">{err ? <Msg>{err}</Msg> : <Loading rows={3} h={140} />}</Page>
   const { business: b = {}, invoice: inv = {}, measure: ms = {}, site = { gallery: [] } } = s || {}
-  const fu = s?.followups || { types: {} }, msgs = s?.messages || {}
+  const fu = s?.followups || { types: {} }, msgs = s?.messages || {}, tax = s?.tax || { exempt_income: ['Gift card'], receipt_threshold: 5000 }
   const SaveBtn = ({ sec }) => <Btn variant="gold" busy={busy === sec} onClick={() => save(sec)}>Save changes</Btn>
   const customFields = (ms.fields || []).filter((f) => f?.key)
 
@@ -78,6 +79,13 @@ export default function Settings() {
           <div className="mchips" style={{ marginBottom: 16 }}>{VARS.map((v) => <span className="mchip" key={v}><b>{`{${v}}`}</b></span>)}</div>
           <div className="vs" style={{ '--g': '18px' }}>{Object.entries(TEMPLATE_LABEL).map(([k, l]) => <div key={k}><Area label={l} value={msgs[k] || ''} onChange={(e) => set('messages', k, e.target.value)} /><div className="card flat" style={{ padding: '10px 14px', marginTop: 8, fontSize: 13.5 }}><span className="mute">Preview · </span>{preview(msgs[k])}</div></div>)}</div></Card>}
 
+        {tab === 'finance' && <Card title="Finance rules" big action={<SaveBtn sec="tax" />}><div className="vs" style={{ '--g': '14px' }}>
+          <Field label="Ask for a receipt on expenses of" inputMode="numeric" affix="₦ or more" value={tax.receipt_threshold} onChange={(e) => set('tax', 'receipt_threshold', Number(e.target.value.replace(/\D/g, '')) || 0)} hint="Larger expenses without a receipt photo are flagged in the Tax & VAT report." />
+          <div className="opt" style={{ border: 0, padding: 0 }}><span className="sp"><b>Leave gift cards out of VAT until they are used</b><span>A gift card is a voucher, so VAT usually applies when it is redeemed. Confirm with your accountant.</span></span><Switch on={(tax.exempt_income || []).includes('Gift card')} onChange={(v) => set('tax', 'exempt_income', v ? ['Gift card'] : [])} label="Exclude gift cards from VAT" /></div>
+          <p className="mute" style={{ fontSize: 13 }}>VAT itself (on or off, and the rate) is set on the server with <code>VAT_ENABLED</code> and <code>VAT_RATE_PERCENT</code>. Your target profit margin is set on Finance, Profitability.</p>
+        </div></Card>}
+
+        {tab === 'quotes' && owner && <QuoteSettings />}
         {tab === 'team' && <StaffAccess />}
 
         {tab === 'security' && <MfaSetup />}
@@ -95,20 +103,7 @@ export default function Settings() {
           <div className="opt"><span className="ic"><Icon n="orders" /></span><span className="sp"><b>Orders view</b><span>How the Orders page opens on this device.</span></span><Seg id="ov" value={localStorage.getItem('ellas-orders-view') || 'cards'} onChange={(v) => { localStorage.setItem('ellas-orders-view', v); toast('Saved'); setS({ ...s }) }} items={[['cards', 'Cards'], ['board', 'Board'], ['table', 'Table']]} /></div>
           <div className="opt"><span className="ic"><Icon n="search" /></span><span className="sp"><b>Quick search</b><span>Press <span className="kbd">⌘ K</span> or <span className="kbd">Ctrl K</span> anywhere to jump to a customer, order or page.</span></span></div></Card>}
 
-        {tab === 'account' && (() => {
-          const isEnvAdmin = profile?.id === '00000000-0000-0000-0000-000000000001'
-          return (
-            <Card title="Your account" big action={!isEnvAdmin && <Btn variant="gold" busy={busy === 'me'} onClick={async () => { setBusy('me'); try { await api('/me', { method: 'PATCH', body: me }); await refreshProfile(); toast('Profile updated') } catch (e) { setErr(e.message) } setBusy('') }}>Save</Btn>}>
-              <div className="vs" style={{ '--g': '14px' }}>
-                {isEnvAdmin && <p className="mute" style={{ fontSize: 13.5 }}>You are signed in as the default server administrator (<code>.env</code>). To use a personal profile with a custom name and phone, add yourself under <b>Team access</b>.</p>}
-                <Field label="Full name" value={me.full_name} disabled={isEnvAdmin} onChange={(e) => setMe({ ...me, full_name: e.target.value })} />
-                <Field label="Phone" value={me.phone} disabled={isEnvAdmin} onChange={(e) => setMe({ ...me, phone: e.target.value })} />
-                <div className="stitch" />
-                <Btn variant="dng" icon="logout" onClick={signOut} style={{ width: 'fit-content' }}>Sign out</Btn>
-              </div>
-            </Card>
-          )
-        })()}
+        {tab === 'account' && <Card title="Your account" big action={<Btn variant="gold" busy={busy === 'me'} onClick={async () => { setBusy('me'); try { await api('/me', { method: 'PATCH', body: me }); await refreshProfile(); toast('Profile updated') } catch (e) { setErr(e.message) } setBusy('') }}>Save</Btn>}><div className="vs" style={{ '--g': '14px' }}><Field label="Full name" value={me.full_name} onChange={(e) => setMe({ ...me, full_name: e.target.value })} /><Field label="Phone" value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} /><div className="stitch" /><Btn variant="dng" icon="logout" onClick={signOut} style={{ width: 'fit-content' }}>Sign out</Btn></div></Card>}
       </div>
     </Page>
   )

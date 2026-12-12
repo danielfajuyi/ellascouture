@@ -39,7 +39,7 @@ export async function api(path, { method = 'GET', body } = {}, retry = true) {
     setSession('')
     if (!location.pathname.startsWith('/admin/login')) location.assign('/admin/login?reason=2fa')
   }
-  if (!res.ok) throw Object.assign(new Error(json.error || 'Something went wrong'), { code: json.code, status: res.status })
+  if (!res.ok) throw Object.assign(new Error(json.error || 'Something went wrong'), { code: json.code, status: res.status, data: json })
   return json
 }
 

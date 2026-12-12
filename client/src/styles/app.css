@@ -414,8 +414,40 @@
 
 /* ---------------------------------------------------------------- PRINT */
 @media print{
+  .print-only{display:block!important}
+  body.is-print .app{--fg:#111;--fg2:#333;--fg3:#555;--card:#fff;--card2:#fff;--canvas:#fff;--line:#d8d8d8;--line2:#bbb;--surface:#f4f4f4;--surface2:#eee;--t-sage:#2f7a4c;--t-rose:#b2432b;--t-amber:#8c6209;--t-sky:#34588f;--t-plum:#6f4a84;--t-gold:#7a5c2e;color:#111}
+  body.is-print .card{box-shadow:none;border:1px solid #ddd;break-inside:avoid}
+  body.is-print .page{padding:0}
   body.is-print .app::before,.rail,.topbar,.dock,.fab,.noprint,.toast-wrap{display:none!important}
   .app{background:#fff!important}.shell{display:block!important}.page{max-width:none;padding:0}
   .paper{box-shadow:none;padding:0}.paper::after{display:none}
 }
 @media(prefers-reduced-motion:reduce){.app *{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Event countdown + agreements (Phase 3) */
+.evt-list{list-style:none;margin:0;padding:0 0 0 2px;position:relative}
+.evt-list::before{content:"";position:absolute;left:11px;top:12px;bottom:12px;border-left:2px dashed var(--line2,var(--line))}
+.evt-i{display:flex;gap:14px;align-items:flex-start;padding:7px 0;position:relative}
+.evt-dot{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid;display:grid;place-items:center;color:#fff;background:var(--card);z-index:1;margin-top:1px}
+.evt-date{font-size:13px;color:var(--fg2);white-space:nowrap;padding-top:2px}
+.evt-i.late b{color:var(--t-rose)}
+.evt-i.done b{color:var(--fg3)}
+.sig-paper{background:#fffdf8;color:#1b1712;border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,28px);font:15px/1.7 var(--serif,Georgia,serif);white-space:pre-wrap;max-height:420px;overflow:auto}
+.dsg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.dsg-grid img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:12px}
+@media print{.no-print,.dock,.rail,.topbar{display:none!important}.sig-paper{max-height:none;overflow:visible;border:0}}
+
+/* Moodboard + design library (Phase 4) */
+.mood-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.mood-pin,.mood-add{position:relative;aspect-ratio:3/4;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--card2,var(--card));padding:0;cursor:pointer}
+.mood-pin img{width:100%;height:100%;object-fit:cover;display:block}
+.mood-c,.mood-s{position:absolute;font-size:11px;font-weight:700;padding:3px 8px;border-radius:99px;background:rgba(20,16,10,.72);color:#fff;display:inline-flex;gap:4px;align-items:center}
+.mood-c{right:6px;bottom:6px}.mood-s{left:6px;top:6px;background:var(--t-gold,#b8924a)}
+.mood-add{display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;border-style:dashed;color:var(--fg2);font-size:13px}
+.mood-in{flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--card);color:var(--fg);font:inherit}
+.mood-cm{padding:10px 12px;border-radius:12px;background:var(--card2,var(--surface2));font-size:14px}
+.mood-cm.staff{background:color-mix(in srgb,var(--t-gold,#b8924a) 14%,var(--card))}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.lib-card{padding:0;overflow:hidden;cursor:pointer;text-align:left}
+.lib-img{aspect-ratio:4/3;background:var(--surface2);display:grid;place-items:center;color:var(--fg3);overflow:hidden}
+.lib-img img{width:100%;height:100%;object-fit:cover}

@@ -76,6 +76,14 @@ test('cancelled orders never appear; todo sorts before done, urgent before relax
   assert.ok(!r.items.some((i) => i.order?.code === 'ORD-0009'))
   assert.deepEqual(r.items.map((i) => i.kind), ['balance', 'quote'])
 })
+test('review request: 2-30 days after delivery, only if they have not reviewed, with their private link', () => {
+  const o = (d) => order({ order_no: 12, status: 'completed', delivered_on: d, total_ngn: 200000, paid_ngn: 200000 })
+  assert.deepEqual(kinds(run({ orders: [o('2026-11-27')] })), [])                  // yesterday: too soon
+  const r = run({ orders: [o('2026-11-24')] })
+  assert.deepEqual(kinds(r), ['delivered']); assert.match(r.items[0].message, /https:\/\/x\.com\/review\/tok12/); assert.match(r.items[0].title, /Ask Amaka for a review/)
+  assert.deepEqual(kinds(run({ orders: [o('2026-10-01')] })), [])                  // too long ago
+  assert.deepEqual(kinds(run({ orders: [o('2026-11-24')], reviewed: ['o12'] })), []) // already reviewed
+})
 test('every default template renders without leftover braces', () => {
   const vars = { name: 'A', amount: '₦1', order: 'ORD-1', piece: 'Gown', date: 'Fri', time: '10:00', type: 'fitting', business: 'E', link: 'u', balance_line: '' }
   for (const [k, t] of Object.entries(DEFAULT_TEMPLATES)) assert.ok(!/[{}]/.test(render(t, vars)), k)

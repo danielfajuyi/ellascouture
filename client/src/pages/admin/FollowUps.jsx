@@ -10,7 +10,8 @@ import { ago, naira, smsLink, waLink } from '../../lib/format'
 
 const KIND = {
   balance: ['Payments', 'wallet'], ready: ['Ready to collect', 'bag'], delivery: ['Deliveries', 'clock'], fitting: ['Fittings', 'calendar'],
-  reschedule: ['Moved fittings', 'swap'], birthday: ['Birthdays', 'cake'], quote: ['Quotes', 'receipt'], payment: ['Unfinished payments', 'card'], delivered: ['Thank-yous', 'sparkle'],
+  reschedule: ['Moved fittings', 'swap'], birthday: ['Birthdays', 'cake'], quote: ['Quotes', 'receipt'], payment: ['Unfinished payments', 'card'], delivered: ['Review requests', 'star'],
+  quote_draft: ['Unfinished quote requests', 'edit'], approval: ['Waiting for approval', 'check'], event: ['Event dates at risk', 'flame'], measure: ['Measurements not entered', 'ruler'],
 }
 const WHEN = { 1: ['Do today', 'rose'], 2: ['Soon', 'amber'], 3: ['When you can', 'sky'] }
 
