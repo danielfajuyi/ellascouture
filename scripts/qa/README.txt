@@ -7,3 +7,7 @@ without Supabase. Needs Python with Playwright + Chromium installed (pip install
   python3 flow.py   # quote wizard + signing;  flow2.py: repeat/moodboard;  flow3.py: self-measurement
 
 qa.py holds the mock data and handler: extend it when you add endpoints. An unmocked /admin GET returns [].
+
+Phase 7 additions: pwa.py (service worker, manifest, icons, offline page, /api never cached) and push_ui.py (notification toggle with a
+stubbed push manager: the real push services cannot be reached from a test browser). qa.py's mock admin must include the permissions
+'backup' and 'analytics' to see those pages.

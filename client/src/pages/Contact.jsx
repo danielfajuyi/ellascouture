@@ -4,6 +4,7 @@ import Media from '../components/Media'
 import Magnetic from '../components/Magnetic'
 import { api } from '../lib/api'
 import { useConfig } from '../context/ConfigContext'
+import { getSource } from '../lib/attribution'
 
 const SUBJECTS = ['Custom order enquiry', 'Ready-to-wear', 'Book a consultation', 'Gift cards', 'Something else']
 
@@ -18,7 +19,7 @@ export default function Contact() {
 
   async function send(e) {
     e.preventDefault(); setBusy(true); setErr('')
-    try { await api('/contact', { method: 'POST', body: f }); setDone(true) } catch (x) { setErr(x.message) }
+    try { await api('/contact', { method: 'POST', body: { ...f, source: getSource() } }); setDone(true) } catch (x) { setErr(x.message) }
     setBusy(false)
   }
 

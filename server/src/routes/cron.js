@@ -2,6 +2,8 @@ import { Router } from 'express'
 import { db } from '../lib/db.js'
 import { wrap, bad } from '../lib/util.js'
 import { notifyPhone, autoMode } from '../lib/notify.js'
+import { runBackup } from '../lib/backup.js'
+import { writeAudit } from '../lib/audit.js'
 
 const r = Router()
 
@@ -24,6 +26,18 @@ r.get('/reminders', wrap(async (req, res) => {
     if (out.status === 'sent') { sent++; await db.from('bookings').update({ reminder_sent: true }).eq('id', b.id) }
   }
   res.json({ date: tomorrow, checked: data?.length || 0, sent })
+}))
+
+// Weekly backup (see vercel.json "crons"). Same secret as the reminders job.
+r.get('/backup', wrap(async (req, res) => {
+  const secret = process.env.CRON_SECRET
+  if (!secret) return bad(res, 'CRON_SECRET is not set', 503)
+  if (req.headers.authorization !== `Bearer ${secret}`) return bad(res, 'Unauthorized', 401)
+  try {
+    const run = await runBackup({ kind: 'scheduled' })
+    await writeAudit({ actor: { id: null, full_name: 'Scheduled backup', role: 'system' }, action: 'backup.scheduled', entity: 'backup_runs', entityId: run.id, summary: `Weekly backup saved (${run.rows} rows, ${Math.round(run.bytes / 1024)} KB)` })
+    res.json({ ok: true, rows: run.rows, bytes: run.bytes })
+  } catch (e) { bad(res, e.message, 500) }
 }))
 
 export default r

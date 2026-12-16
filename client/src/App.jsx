@@ -50,6 +50,8 @@ import Purchasing from './pages/admin/Purchasing'
 import ReviewsAdmin from './pages/admin/Reviews'
 import QuotesAdmin from './pages/admin/Quotes'
 import LibraryAdmin from './pages/admin/Library'
+import AnalyticsAdmin from './pages/admin/Analytics'
+import AccountAdmin from './pages/admin/Account'
 import AuditLog from './pages/admin/AuditLog'
 import Need from './components/Need'
 
@@ -115,6 +117,8 @@ export default function App() {
         <Route path="reviews" element={<Need perm="reviews"><ReviewsAdmin /></Need>} />
         <Route path="quotes" element={<Need perm={['quotes', 'agreements']}><QuotesAdmin /></Need>} />
         <Route path="library" element={<Need perm="library.view"><LibraryAdmin /></Need>} />
+        <Route path="analytics" element={<Need perm="analytics"><AnalyticsAdmin /></Need>} />
+        <Route path="account" element={<AccountAdmin />} />
         <Route path="activity" element={<Need perm="audit"><AuditLog /></Need>} />
         <Route path="tasks" element={<Navigate to="/admin/team" replace />} />
         <Route path="messages" element={<Navigate to="/admin/inbox" replace />} />

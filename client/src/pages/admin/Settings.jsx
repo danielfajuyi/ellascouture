@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Icon from '../../components/ui/Icon'
 import QuoteSettings from './QuoteSettings'
+import BackupsPanel from './BackupsPanel'
 import { Area, Btn, Card, Chip, Field, Loading, Msg, Page, Seg, Select, Switch, TabBar } from '../../components/ui/kit'
 import { useAuth } from '../../context/AuthContext'
 import { useConfig } from '../../context/ConfigContext'
@@ -14,7 +15,7 @@ import StaffAccess from './StaffAccess'
 import { setSound, soundEnabled, chime } from '../../lib/sound'
 
 // [key, label, permission needed (null = everyone on the team)]
-const ALL_TABS = [['business', 'Business', 'settings'], ['invoice', 'Invoices', 'settings'], ['measure', 'Measurements', 'settings'], ['followups', 'Follow-ups', 'settings'], ['messages', 'Messages', 'settings'], ['finance', 'Finance', 'settings'], ['quotes', 'Quotes & contracts', 'settings'], ['website', 'Website', 'settings'], ['team', 'Team access', 'staff'], ['security', 'Security', null], ['look', 'Appearance', null], ['account', 'Account', null]]
+const ALL_TABS = [['business', 'Business', 'settings'], ['invoice', 'Invoices', 'settings'], ['measure', 'Measurements', 'settings'], ['followups', 'Follow-ups', 'settings'], ['messages', 'Messages', 'settings'], ['finance', 'Finance', 'settings'], ['quotes', 'Quotes & contracts', 'settings'], ['backups', 'Backups', 'backup'], ['website', 'Website', 'settings'], ['team', 'Team access', 'staff'], ['security', 'Security', null], ['look', 'Appearance', null], ['account', 'Account', null]]
 const KIND_LABEL = { balance: ['Payment reminders', 'Unpaid balances that are overdue, due soon or on delivered orders'], ready: ['Ready to collect', 'Tell the customer their piece is finished'], delivery: ['Upcoming deliveries', 'Orders due in the next few days'], fitting: ['Fitting reminders', 'Appointments today and tomorrow'], reschedule: ['Moved fittings', 'A customer changed their appointment time'], birthday: ['Birthdays', 'Today and the next two days'], quote: ['Quote follow-ups', 'Quotes that have not been answered'], payment: ['Unfinished payments', 'Checkout started but not completed'], delivered: ['Review requests', 'Thank the customer and ask for a review, 2 to 30 days after delivery'], quote_draft: ['Unfinished quote requests', 'Someone filled in the quote form but did not send it'], approval: ['Waiting for approval', 'A quote, design or contract the customer has not answered'], event: ['Event dates at risk', 'The booking window for an event is closing or has closed'], measure: ['Measurements not entered', 'A measurement link was sent but not filled in'] }
 const TEMPLATE_LABEL = { balance: 'Payment reminder', balance_overdue: 'Payment reminder (overdue)', delivery: 'Upcoming delivery', ready: 'Ready to collect', fitting: 'Fitting reminder', reschedule: 'Fitting moved', birthday: 'Birthday', quote: 'Quote follow-up', payment: 'Unfinished payment', delivered: 'Thank you + review request', quote_draft: 'Unfinished quote request', approval: 'Waiting for approval', event: 'Event date at risk', measure: 'Measurement reminder' }
 const VARS = ['for_piece', 'what', 'event', 'days', 'ask', 'name', 'amount', 'order', 'piece', 'date', 'time', 'type', 'link', 'review_link', 'business', 'balance_line']
@@ -86,6 +87,7 @@ export default function Settings() {
         </div></Card>}
 
         {tab === 'quotes' && owner && <QuoteSettings />}
+        {tab === 'backups' && owner && <BackupsPanel />}
         {tab === 'team' && <StaffAccess />}
 
         {tab === 'security' && <MfaSetup />}

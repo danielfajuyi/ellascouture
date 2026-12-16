@@ -49,6 +49,11 @@ export const RULES = [
   ['*', /^\/orders\/[^/]+\/library(\/|$)/, 'library.edit'],
   ['*', /^\/library(\/|$)/, 'library.edit'],
 
+  // --- phase 7: backups, customer data export, analytics (owner only) ---
+  ['GET', /^\/clients\/[^/]+\/export$/, 'backup'],
+  ['*', /^\/backups(\/|$)/, 'backup'],
+  ['GET', /^\/analytics$/, 'analytics'],
+
   // --- customers ---
   ['GET', /^\/search$/, 'customers'],
   ['DELETE', /^\/clients\/[^/]+$/, 'customers.delete'],

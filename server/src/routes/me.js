@@ -6,7 +6,8 @@ import { requireAuth } from '../middleware/auth.js'
 import { buildInvoice, orderCode } from '../lib/invoice.js'
 import { addEvent } from '../lib/inbox.js'
 import { writeAudit } from '../lib/audit.js'
-import { hasV7, hasV8, hasAgreements, V7_ORDER_COLS, V8_ORDER_COLS } from '../lib/schema.js'
+import { normalizeSource } from '../lib/analyticsCore.js'
+import { hasV9, hasV7, hasV8, hasAgreements, V7_ORDER_COLS, V8_ORDER_COLS } from '../lib/schema.js'
 import { getSetting } from '../lib/settings.js'
 import { buildTimeline } from '../lib/timelineCore.js'
 import { eligibility, buildRepeatOrder, OPEN } from '../lib/repeatCore.js'
@@ -58,6 +59,13 @@ r.get('/orders/:id/invoice', requireAuth, wrap(async (req, res) => {
   const o = must(await db.from('orders').select('*, profiles(full_name, phone), products(name)').eq('id', req.params.id).eq('client_id', req.user.id).maybeSingle())
   if (!o) return bad(res, 'Order not found', 404)
   res.json({ ...(await buildInvoice(o)), share_token: o.share_token })
+}))
+
+// How this customer first found the studio. Written once, never overwritten.
+r.post('/me/attribution', requireAuth, wrap(async (req, res) => {
+  if (!req.body?.source || !(await hasV9())) return res.json({ ok: true })
+  await db.from('profiles').update({ source: normalizeSource(req.body.source) }).eq('id', req.user.id).is('source', null)
+  res.json({ ok: true })
 }))
 
 // "Order again" / "Alter this": a new request copied from a delivered piece, in two taps.
@@ -190,6 +198,7 @@ r.post('/orders', requireAuth, wrap(async (req, res) => {
     })
     if (/^\d{4}-\d{2}-\d{2}$/.test(b.event_date || '') && (await hasV7())) Object.assign(row, { event_date: b.event_date, requires_contract: b.details?.occasion === 'Bridal' })
   }
+  if (b.source && (await hasV9())) row.source = normalizeSource(b.source)
   res.status(201).json(must(await db.from('orders').insert(row).select().single()))
 }))
 

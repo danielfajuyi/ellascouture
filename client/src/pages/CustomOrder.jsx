@@ -5,6 +5,7 @@ import Split from '../components/Split'
 import { useAuth } from '../context/AuthContext'
 import { api, uploadImage } from '../lib/api'
 import { FABRICS, SILHOUETTES, SLEEVES, MEASURE_FIELDS } from '../lib/constants'
+import { getSource } from '../lib/attribution'
 
 const STEPS = ['Inspiration', 'Design', 'Measurements', 'Review']
 
@@ -42,7 +43,7 @@ export default function CustomOrder() {
     setBusy(true); setErr('')
     try {
       await api('/orders', { method: 'POST', body: {
-        type: 'custom', product_id: params.get('product') || null, inspiration_urls: images, measurements: m,
+        source: getSource(), type: 'custom', product_id: params.get('product') || null, inspiration_urls: images, measurements: m,
         due_date: f.needed_by || null,
         details: { fabric: f.fabric, silhouette: f.silhouette, sleeve: f.sleeve, occasion: f.occasion, notes: f.notes },
       } })

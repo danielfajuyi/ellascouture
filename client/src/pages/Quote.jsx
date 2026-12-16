@@ -4,6 +4,7 @@ import Split from '../components/Split'
 import { useAuth } from '../context/AuthContext'
 import { api, uploadImage } from '../lib/api'
 import { fmtDate, naira } from '../lib/format'
+import { getSource } from '../lib/attribution'
 
 const STEPS = ['Your piece', 'Your event', 'About you', 'Inspiration', 'Review']
 const today = () => new Date().toISOString().slice(0, 10)
@@ -61,7 +62,7 @@ export default function Quote() {
   const save = async (nextStep, submit = false) => {
     setBusy(true); setErr('')
     try {
-      const r = await api('/quote-requests', { method: 'POST', body: { token: token || undefined, step: nextStep, name: c.name, phone: c.phone, email: c.email, inputs: { ...i, event_date: i.event_date || null }, inspiration_urls: images, submit, source: document.referrer ? new URL(document.referrer).hostname : 'direct' } })
+      const r = await api('/quote-requests', { method: 'POST', body: { token: token || undefined, step: nextStep, name: c.name, phone: c.phone, email: c.email, inputs: { ...i, event_date: i.event_date || null }, inspiration_urls: images, submit, source: getSource() } })
       if (!token) { setToken(r.token); window.history.replaceState(null, '', `/quote/${r.token}`) }
       if (r.estimate) setEst(r.estimate)
       if (submit) setDone(r)

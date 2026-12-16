@@ -2,6 +2,8 @@ import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { db } from '../lib/db.js'
 import { wrap, must, bad } from '../lib/util.js'
+import { normalizeSource } from '../lib/analyticsCore.js'
+import { hasV9 } from '../lib/schema.js'
 import { optionalAuth } from '../middleware/auth.js'
 import { buildInvoice } from '../lib/invoice.js'
 
@@ -23,7 +25,8 @@ r.get('/products/:slug', wrap(async (req, res) => {
 r.post('/contact', limiter, wrap(async (req, res) => {
   const { name, email, phone, subject, message } = req.body || {}
   if (!message?.trim() || (!email?.trim() && !phone?.trim())) return bad(res, 'Please add a message and an email or phone number')
-  must(await db.from('contact_messages').insert({ name, email, phone, subject, message }))
+  const src = (await hasV9()) && req.body?.source ? { source: normalizeSource(req.body.source) } : {}
+  must(await db.from('contact_messages').insert({ name, email, phone, subject, message, ...src }))
   res.status(201).json({ ok: true })
 }))
 
@@ -40,7 +43,8 @@ r.post('/bookings', limiter, optionalAuth, wrap(async (req, res) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !SLOTS.includes(slot)) return bad(res, 'Choose a valid date and time')
   if (new Date(`${date}T23:59:59`) < new Date()) return bad(res, 'That date has passed')
   if (!name?.trim() || !(phone?.trim() || email?.trim())) return bad(res, 'Please add your name and a phone or email')
-  const { error } = await db.from('bookings').insert({ user_id: req.user?.id ?? null, type, date, slot, name, phone, email, notes })
+  const src = (await hasV9()) && req.body?.source ? { source: normalizeSource(req.body.source) } : {}
+  const { error } = await db.from('bookings').insert({ user_id: req.user?.id ?? null, type, date, slot, name, phone, email, notes, ...src })
   if (error?.code === '23505') return bad(res, 'That time was just taken. Please pick another.', 409)
   if (error) throw Object.assign(new Error(error.message), { status: 400 })
   res.status(201).json({ ok: true })

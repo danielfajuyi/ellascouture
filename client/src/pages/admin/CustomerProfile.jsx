@@ -65,6 +65,7 @@ export default function CustomerProfile() {
             {c.phone && <a className="bt sm" href={`tel:${c.phone}`}><Icon n="phone" />Call</a>}
             {c.phone && <a className="bt sm" href={waLink(c.phone, `Hello ${c.full_name?.split(' ')[0]}, `)} target="_blank" rel="noreferrer"><Icon n="whatsapp" />WhatsApp</a>}
             <Btn size="sm" icon="edit" onClick={() => setEdit(true)}>Edit</Btn>
+            {can('backup') && <Btn size="sm" variant="ghost" icon="download" onClick={async () => { try { const d = await api(`/admin/clients/${id}/export`); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); a.download = `${(c.full_name || 'customer').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-data.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Their data was downloaded') } catch (e) { toast(e.message, { tone: 'rose' }) } }}>Export data</Btn>}
             <Btn size="sm" variant="gold" icon="plus" onClick={() => setNewOrder(true)}>New order</Btn>
           </div>
         </div>

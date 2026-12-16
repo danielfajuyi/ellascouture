@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import Split from '../components/Split'
 import { api } from '../lib/api'
 import { BOOKING_TYPES } from '../lib/constants'
+import { getSource } from '../lib/attribution'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -53,7 +54,7 @@ export default function Booking() {
 
   async function book() {
     setBusy(true); setErr('')
-    try { await api('/bookings', { method: 'POST', body: { type, date, slot, ...f } }); setDone(true) }
+    try { await api('/bookings', { method: 'POST', body: { type, date, slot, ...f, source: getSource() } }); setDone(true) }
     catch (e) { setErr(e.message) }
     setBusy(false)
   }

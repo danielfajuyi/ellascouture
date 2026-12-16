@@ -18,7 +18,7 @@ export const useAdmin = () => useContext(Ctx)
 const NAV = [
   ['Workspace', [['Dashboard', '/admin', 'home', true, 'dashboard'], ['Orders', '/admin/orders', 'orders', false, ['orders', 'orders.assigned']], ['Customers', '/admin/customers', 'users', false, 'customers'], ['Schedule', '/admin/schedule', 'calendar', false, ['schedule', 'schedule.mine']], ['Follow-ups', '/admin/followups', 'msg', false, 'followups']]],
   ['Studio', [['Inventory', '/admin/inventory', 'box', false, 'inventory.view'], ['Products', '/admin/products', 'shirt', false, 'products.view'], ['Library', '/admin/library', 'layers', false, 'library.view'], ['Purchasing', '/admin/purchasing', 'bag', false, 'purchasing'], ['Team', '/admin/team', 'team', false, ['team.manage', 'tasks.view', 'tasks.mine']]]],
-  ['Money', [['Invoices', '/admin/invoices', 'receipt', false, 'invoices'], ['Finance', '/admin/finance', 'wallet', false, 'finance']]],
+  ['Money', [['Invoices', '/admin/invoices', 'receipt', false, 'invoices'], ['Analytics', '/admin/analytics', 'trend', false, 'analytics'], ['Finance', '/admin/finance', 'wallet', false, 'finance']]],
   ['Connect', [['Inbox', '/admin/inbox', 'inbox', false, 'inbox'], ['Quotes', '/admin/quotes', 'receipt', false, ['quotes', 'agreements']], ['Reviews', '/admin/reviews', 'star', false, 'reviews'], ['Activity', '/admin/activity', 'sparkle', false, 'audit'], ['Settings', '/admin/settings', 'settings', false, 'dashboard']]],
 ]
 
@@ -72,7 +72,7 @@ export default function AdminLayout() {
           <div className="rail-brand"><img src={business.logo || '/logo.png'} alt="" /><div><b style={{ font: "italic 400 22px var(--serif)" }}>Ella’s</b><small>Studio</small></div></div>
           {navs.map(([sec, links]) => (<div key={sec}><div className="rail-sec">{sec}</div>{links.map(([t, to, ic, end]) => <Link key={to} t={t} to={to} ic={ic} end={end} />)}</div>))}
           <div className="rail-foot">
-            <div className="me-card"><Avatar name={profile?.full_name || 'Admin'} /><div className="ellip"><b className="ellip">{profile?.full_name || 'Studio admin'}</b><span>{{ owner: 'Owner', frontdesk: 'Front desk', tailor: 'Tailor' }[staff] || 'Staff'}</span></div></div>
+            <NavLink to="/admin/account" className="me-card" title="My account and notifications" style={{ textDecoration: 'none', color: 'inherit' }}><Avatar name={profile?.full_name || 'Admin'} /><div className="ellip"><b className="ellip">{profile?.full_name || 'Studio admin'}</b><span>{{ owner: 'Owner', frontdesk: 'Front desk', tailor: 'Tailor' }[staff] || 'Staff'}</span></div></NavLink>
             <NavLink to="/" className="rail-link" title="View website"><Icon n="globe" /><span>View website</span></NavLink>
           </div>
         </aside>
@@ -107,6 +107,7 @@ export default function AdminLayout() {
       <Sheet open={more} onClose={() => setMore(false)} title="Menu" sub={profile?.full_name}>
         <div className="vs" style={{ '--g': '4px' }}>
           {flat.map(([t, to, ic]) => <NavLink key={to} to={to} end={to === '/admin'} className={({ isActive }) => cx('rail-link', isActive && 'on')}><Icon n={ic} /><span style={{ display: 'inline' }}>{t}</span></NavLink>)}
+          <NavLink to="/admin/account" className="rail-link" onClick={() => setMore(false)}><Icon n="bell" /><span style={{ display: 'inline' }}>My account &amp; notifications</span></NavLink>
           <NavLink to="/" className="rail-link"><Icon n="globe" /><span style={{ display: 'inline' }}>View website</span></NavLink>
           <button className="rail-link" style={{ border: 0, background: 'none', cursor: 'pointer' }} onClick={toggle}><Icon n={theme === 'dark' ? 'sun' : 'moon'} /><span style={{ display: 'inline' }}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span></button>
           <button className="rail-link" style={{ border: 0, background: 'none', cursor: 'pointer', color: 'var(--t-rose)' }} onClick={signOut}><Icon n="logout" /><span style={{ display: 'inline' }}>Sign out</span></button>

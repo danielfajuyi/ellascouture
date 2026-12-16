@@ -11,6 +11,8 @@ import { planDates } from '../lib/timelineCore.js'
 import { sendAgreement } from '../lib/agreements.js'
 import { hasV7, ready } from '../lib/schema.js'
 import { todayLagos } from '../lib/dates.js'
+import { normalizeSource } from '../lib/analyticsCore.js'
+import { pushToStaff } from '../lib/push.js'
 import { cleanItems, orderCode } from '../lib/invoice.js'
 
 const NOT_READY = 'Run server/supabase/migration_v7.sql in Supabase first (quote requests).'
@@ -54,7 +56,7 @@ publicQuotes.post('/quote-requests', limiter, optionalAuth, wrap(async (req, res
   if (email && !looksLikeEmail(email)) return bad(res, 'That email address does not look right.')
   const inputs = cleanInputs(b.inputs, c.config)
   const urls = (Array.isArray(b.inspiration_urls) ? b.inspiration_urls : []).filter((u) => typeof u === 'string' && /^https:\/\/[^\s]{5,480}$/.test(u)).slice(0, 10)
-  const row = { name, email: email || null, phone: phone || null, inputs, inspiration_urls: urls, event_date: inputs.event_date, last_step: Math.min(9, Math.max(0, Number(b.step) || 0)), source: tidy(b.source, 60) || null, updated_at: new Date().toISOString() }
+  const row = { name, email: email || null, phone: phone || null, inputs, inspiration_urls: urls, event_date: inputs.event_date, last_step: Math.min(9, Math.max(0, Number(b.step) || 0)), source: b.source ? normalizeSource(b.source) : null, updated_at: new Date().toISOString() }
   let cur = null
   if (b.token) { if (!TOKEN.test(String(b.token))) return bad(res, 'This link is not valid.', 404); cur = must(await db.from('quote_requests').select('id,status,client_id').eq('token', b.token).maybeSingle()); if (!cur) return bad(res, 'This link is not valid.', 404) }
   if (cur && cur.status !== 'draft') return bad(res, 'This request has already been sent. We will be in touch soon.', 409)
@@ -70,6 +72,7 @@ publicQuotes.post('/quote-requests', limiter, optionalAuth, wrap(async (req, res
   if (req.user?.id && !cur?.client_id) row.client_id = req.user.id
   const saved = cur ? must(await db.from('quote_requests').update(row).eq('id', cur.id).eq('status', 'draft').select('id,token,status').single()) : must(await db.from('quote_requests').insert(row).select('id,token,status').single())
   if (submit) await writeAudit({ actor: { id: req.user?.id || null, full_name: name, role: req.user ? 'client' : 'guest' }, action: 'quote.submitted', entity: 'quote_requests', entityId: saved.id, summary: `${name} sent a quote request${inputs.silhouette ? ` (${inputs.silhouette}, ${inputs.occasion || 'occasion not given'})` : ''}`, ip: req.ip })
+  if (submit) await pushToStaff('quotes', { title: `New quote request · ${name}`, body: [inputs.occasion, inputs.silhouette].filter(Boolean).join(' · ') || 'Open it to see the details', url: '/admin/quotes', tag: 'quote' })
   res.status(cur ? 200 : 201).json({ token: saved.token, status: saved.status, estimate: est ? publicEstimate(est) : null })
 }))
 

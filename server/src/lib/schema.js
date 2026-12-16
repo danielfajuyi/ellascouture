@@ -16,3 +16,4 @@ export const hasAgreements = () => ready('agreements', 'agreements', 'id')
 export const V7_ORDER_COLS = 'event_date,event_name,requires_contract,production_started_on,timeline_overrides'
 export const hasV8 = () => ready('v8', 'orders', 'order_kind,repeat_of')
 export const V8_ORDER_COLS = 'order_kind,repeat_of'
+export const hasV9 = () => ready('v9', 'orders', 'source')

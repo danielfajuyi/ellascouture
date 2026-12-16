@@ -106,6 +106,21 @@ One design system across the website, the client dashboard and the studio admin:
 1. Run **`server/supabase/migration_v8.sql`** (after v7), then **`check_migration_v8.sql`**.
 2. `npm test` — 126 server tests.
 
+## Phase 7: backups, analytics, installable app
+
+**Backups and data export** (Settings → Backups, owner only) — *Back up now* saves a ZIP of every business table (customers, orders, payments, measurements, agreements, inventory, settings, audit log…) as spreadsheets (CSV) plus exact data files (JSON), with a manifest of row counts and SHA-256 checksums. Files go to a **private** Supabase Storage bucket named `backups` (the migration creates it). A backup also runs automatically every Sunday (`/api/cron/backup`, same `CRON_SECRET` as the reminders), the newest 8 are kept, and the dashboard shows a red alert if there is none or the last one is over 10 days old. *Check it's intact* re-reads a stored file and verifies every checksum; you can also verify a file you downloaded with `node scripts/verify-backup.mjs yourfile.zip`. Left out on purpose: two-step login secrets, device notification keys, private link tokens. Spreadsheet text starting with `= + - @` is prefixed with `'` so opening a backup in Excel can never run a formula. On a customer's page, **Export data** downloads everything held about that one person (for when they ask); it is recorded in the activity log. **This is a copy of your data, not a one-click restore**; for restoring a whole database use Supabase's own backups (their plan decides how far back). Download a copy now and then and keep it somewhere that is not this system.
+
+**Analytics** (`/admin/analytics`, owner only) — enquiries (submitted quote requests + bookings + contact messages), the quote journey (started → sent → quoted → paid a deposit), where enquiries come from, which products and designs bring in paid orders, and what people *ask for* versus what they *order*. It counts your own records; **there is no tracking script and no third-party service**. A visitor's first source (a `?utm_source=` link, or the website that sent them) is remembered in their own browser for 90 days and attached, as one short label like `instagram`, to the quote request, booking, message or order they make. To measure a campaign, share links such as `https://yoursite.com/?utm_source=instagram` (use `whatsapp`, `tiktok`, `facebook`, `email`…). Orders you create yourself have no source and show as "Not recorded". Consider mentioning this in your privacy policy.
+
+**Installable app and push notifications** — the site is installable (manifest, icons, offline page, service worker). Customers see *Install the app* on their dashboard (iPhone: Share → Add to Home Screen). Everything from `/api` always goes to the network and is never cached. **Notifications** are opt-in per device (Profile for customers, *My account* for staff, reached by clicking your name at the bottom of the left menu). Every existing customer notification (order updates, quotes, agreements, moodboard comments) now also arrives as a push; staff get pushes for new quote requests, signed/declined agreements, measurements received and payments. Push is built in-repo with no dependencies (VAPID signing + RFC 8291 encryption, checked against the RFC's published test vector). Push needs HTTPS, and on iPhone only works after the app is added to the Home Screen (iOS 16.4+). The server will only ever send to the genuine browser push services (Google, Mozilla, Apple, Microsoft).
+
+### Phase 7 upgrade steps
+1. Run **`server/supabase/migration_v9.sql`** (after v8) then **`check_migration_v9.sql`**. If the "private backups bucket" row says false, create a **private** bucket named `backups` in Supabase → Storage.
+2. For notifications: run `node scripts/gen-vapid.mjs`, add the three `VAPID_*` lines to the server environment (Vercel → Environment Variables), redeploy. Without them notifications simply stay off.
+3. Make your first backup from Settings → Backups and download it.
+4. `npm test` — 166 server tests.
+5. The app icons in `client/public/icons/` are a generated "E" monogram; replace them with your real logo (same file names, 192/512 px, plus a maskable 512) when you have a high-resolution version.
+
 ### Upgrade steps (do these in order)
 1. Unzip over your project folder. `.env` files are not in this zip, so yours stay untouched.
 2. Run **`server/supabase/migration_v4.sql`** once in Supabase (SQL Editor). It is safe to re-run. The admin dashboard shows a banner until it has been run.
@@ -164,7 +179,8 @@ Set these in Vercel (Settings > Environment Variables) or in `server/.env` local
 | `AUTO_NOTIFY` | `off`, `sms` or `whatsapp` | turns on automatic stage alerts and reminders |
 | `TERMII_API_KEY`, `TERMII_SENDER_ID` | termii.com | SMS |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_STAGE_TEMPLATE`, `WHATSAPP_REMINDER_TEMPLATE` | Meta WhatsApp Cloud API | WhatsApp needs approved templates |
-| `CRON_SECRET` | you make it up | long random string. Vercel sends it to the daily reminder job automatically |
+| `CRON_SECRET` | you make it up | long random string. Vercel sends it to the daily reminder job and the weekly backup automatically |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | `node scripts/gen-vapid.mjs` | optional: switches on push notifications. Keep the private key secret |
 
 After changing a variable on Vercel, redeploy.
 

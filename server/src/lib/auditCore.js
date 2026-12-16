@@ -13,8 +13,8 @@ export function redact(v, depth = 0) {
 }
 
 // path (relative to /api/admin) -> which table it concerns
-export const TABLE = { orders: 'orders', clients: 'profiles', staff: 'profiles', products: 'products', materials: 'materials', tasks: 'tasks', transactions: 'transactions', team: 'team_members', bookings: 'bookings', measurements: 'measurement_profiles', 'gift-cards': 'gift_cards', media: 'fitting_media', settings: 'settings', vendors: 'vendors', 'purchase-orders': 'purchase_orders', reviews: 'reviews', agreements: 'agreements', 'quote-requests': 'quote_requests', 'contract-templates': 'contract_templates', 'measurement-requests': 'measurement_requests', 'mood-pins': 'mood_pins', library: 'design_library' }
-const NOUN = { orders: 'order', clients: 'customer', staff: 'staff member', products: 'product', materials: 'material', tasks: 'task', transactions: 'ledger entry', team: 'team member', bookings: 'appointment', measurements: 'measurement set', 'gift-cards': 'gift card', media: 'fitting media', settings: 'settings', vendors: 'vendor', 'purchase-orders': 'purchase order', reviews: 'review', agreements: 'agreement', 'quote-requests': 'quote request', 'contract-templates': 'contract template', 'measurement-requests': 'measurement request', 'mood-pins': 'moodboard pin', library: 'library item', messages: 'message', finance: 'finance' }
+export const TABLE = { orders: 'orders', clients: 'profiles', staff: 'profiles', products: 'products', materials: 'materials', tasks: 'tasks', transactions: 'transactions', team: 'team_members', bookings: 'bookings', measurements: 'measurement_profiles', 'gift-cards': 'gift_cards', media: 'fitting_media', settings: 'settings', vendors: 'vendors', 'purchase-orders': 'purchase_orders', reviews: 'reviews', agreements: 'agreements', 'quote-requests': 'quote_requests', 'contract-templates': 'contract_templates', 'measurement-requests': 'measurement_requests', 'mood-pins': 'mood_pins', library: 'design_library', backups: 'backup_runs' }
+const NOUN = { orders: 'order', clients: 'customer', staff: 'staff member', products: 'product', materials: 'material', tasks: 'task', transactions: 'ledger entry', team: 'team member', bookings: 'appointment', measurements: 'measurement set', 'gift-cards': 'gift card', media: 'fitting media', settings: 'settings', vendors: 'vendor', 'purchase-orders': 'purchase order', reviews: 'review', agreements: 'agreement', 'quote-requests': 'quote request', 'contract-templates': 'contract template', 'measurement-requests': 'measurement request', 'mood-pins': 'moodboard pin', library: 'library item', backups: 'backup', messages: 'message', finance: 'finance' }
 const SKIP = [/^\/followups/, /^\/security(\/|$)/] // follow-ups are contact notes; security routes write their own entries
 
 export function classify(method, path) {
@@ -56,6 +56,7 @@ export function summarize({ method, path, entity, before, body = {} }) {
   if (/^\/orders\/[^/]+\/confirm$/.test(path)) return `Confirmed${who || ' an order'} and deducted materials`
   if (/^\/orders\/[^/]+\/media$/.test(path)) return `Added fitting media to${who || ' an order'}`
   if (/^\/orders\/[^/]+\/events$/.test(path)) return `Added a note to${who || ' an order'}`
+  if (/^\/backups$/.test(path) && method === 'POST') return 'Started a backup'
   if (/^\/orders\/[^/]+\/moodboard\/pins$/.test(path)) return `Pinned to the moodboard of${who || ' an order'}`
   if (/^\/orders\/[^/]+\/library$/.test(path)) return `Attached a library item to${who || ' an order'}`
   if (/^\/orders\/[^/]+\/library\/[^/]+$/.test(path)) return `Removed a library item from${who || ' an order'}`

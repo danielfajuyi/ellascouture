@@ -15,7 +15,7 @@ function routesIn(entry) {
   const src = fs.readFileSync(path.join(dir, file), 'utf8')
   return [...src.matchAll(new RegExp(`^${router}\\.(get|post|patch|put|delete)\\('([^']+)'`, 'gm'))].map((m) => [m[1].toUpperCase(), m[2].replace(/:[a-zA-Z]+/g, 'x1')])
 }
-const ADMIN_FILES = ['admin.js', 'studio.js', 'staff.js', 'followups.js', 'money.js', ['reviews.js', 'admin'], ['quotes.js', 'admin'], ['agreements.js', 'admin'], ['measureRequests.js', 'admin'], ['moodboard.js', 'admin'], ['library.js', 'admin']]
+const ADMIN_FILES = ['admin.js', 'studio.js', 'staff.js', 'followups.js', 'money.js', ['reviews.js', 'admin'], ['quotes.js', 'admin'], ['agreements.js', 'admin'], ['measureRequests.js', 'admin'], ['moodboard.js', 'admin'], ['library.js', 'admin'], ['backups.js', 'admin'], ['analytics.js', 'admin']]
 
 test('every admin endpoint has an explicit permission rule (no accidental open doors)', () => {
   const missing = []

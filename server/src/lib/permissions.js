@@ -11,6 +11,7 @@ export const ALL_PERMS = [
   'schedule', 'schedule.mine', 'inventory.view', 'inventory.edit', 'inventory.delete', 'products.view', 'products.edit',
   'team.manage', 'tasks.view', 'tasks.mine', 'inbox', 'followups', 'purchasing', 'reviews',
   'quotes', 'agreements', 'contracts.manage', 'library.view', 'library.edit',
+  'backup', 'analytics',
 ]
 
 const MATRIX = {

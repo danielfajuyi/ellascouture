@@ -13,6 +13,7 @@ import { balance, dueInfo, isActive, orderNo, orderTitle, progressOf } from '../
 import { useClient } from './ClientLayout'
 import PaySheet from './PaySheet'
 import EventTimeline from '../../components/EventTimeline'
+import InstallCard from '../../components/InstallCard'
 
 export default function Home() {
   const { profile } = useAuth(), { dash, reload, err } = useClient(), nav = useNavigate(), toast = useToast()
@@ -28,6 +29,7 @@ export default function Home() {
     <Page>
       <header className="pg-head" style={{ marginBottom: 22 }}><div><p className="pg-kick">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1 className="cl-greet" style={{ marginTop: 8 }}>{greeting()}, <em>{first(profile?.full_name) || 'lovely'}</em></h1></div></header>
 
+      <div style={{ marginBottom: 18 }}><InstallCard /></div>
       {(dash.waiting || []).length > 0 && <div className="vs" style={{ '--g': '10px', marginBottom: 18 }}>{dash.waiting.map((a) => <Card key={a.id} className="hover" onClick={() => nav(`/dashboard/agreements/${a.id}`)}><div className="hs"><span className="stat-ic" style={{ '--c': 'var(--t-amber)' }}><Icon n={a.kind === 'contract' ? 'edit' : a.kind === 'design' ? 'sparkle' : 'receipt'} /></span><div className="t sp"><b>{a.kind === 'contract' ? 'Please sign your agreement' : a.kind === 'design' ? 'Please approve your design' : 'Your quote is ready'}</b><span className="mute" style={{ display: 'block', fontSize: 13.5 }}>{a.order_code}</span></div><Icon n="chev-r" size={18} /></div></Card>)}</div>}
       {o?.timeline && <Card title="Event countdown" big className="hover" onClick={() => nav(`/dashboard/orders/${o.id}`)} style={{ marginBottom: 18 }}><EventTimeline timeline={o.timeline} eventName={o.event_name} compact /></Card>}
 

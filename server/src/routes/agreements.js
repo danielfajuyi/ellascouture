@@ -9,6 +9,7 @@ import { sendAgreement } from '../lib/agreements.js'
 import { hasAgreements } from '../lib/schema.js'
 import * as A from '../lib/agreementCore.js'
 import { cleanPolicy } from '../lib/policyCore.js'
+import { pushToStaff } from '../lib/push.js'
 
 const NOT_READY = 'Run server/supabase/migration_v7.sql in Supabase first (agreements).'
 const SAFE = 'id,kind,order_id,order_code,status,version,title,sent_at,expires_at,responded_at,signer_name,decline_reason,change_request,snapshot,consent_text,created_at'
@@ -66,6 +67,7 @@ clientAgreements.post('/agreements/:id/respond', requireAuth, limiter, wrap(asyn
     await addEvent(order.id, { kind: 'agreement', title: `${A.KIND_LABEL[a.kind]} ${v.patch.status === 'agreed' ? (a.kind === 'contract' ? 'signed' : 'approved') : v.patch.change_request ? 'needs changes' : 'declined'}`, detail: v.patch.change_request || v.patch.decline_reason || null, actor: who })
     if (v.patch.status === 'agreed' && a.kind === 'quote' && ['requested', 'quoted'].includes(order.status)) await db.from('orders').update({ status: 'pending_payment' }).eq('id', order.id).in('status', ['requested', 'quoted'])
   }
+  await pushToStaff('agreements', { title: `${who} ${verb} the ${label}`, body: a.order_code, url: '/admin/quotes', tag: `agr-${a.id}` })
   res.json({ ...brief(data), deposit_ngn: a.snapshot?.deposit_ngn || null })
 }))
 

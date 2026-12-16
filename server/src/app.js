@@ -19,6 +19,9 @@ import quotesAdmin, { publicQuotes } from './routes/quotes.js'
 import measureAdmin, { publicMeasure } from './routes/measureRequests.js'
 import moodAdmin, { clientMood } from './routes/moodboard.js'
 import libraryAdmin from './routes/library.js'
+import backupsAdmin from './routes/backups.js'
+import analyticsAdmin from './routes/analytics.js'
+import pushRoutes from './routes/push.js'
 import cronRoutes from './routes/cron.js'
 
 // The Express app, shared by the local server (index.js) and Vercel (api/index.js at the project root).
@@ -40,6 +43,7 @@ app.use('/api', publicQuotes)
 app.use('/api', clientAgreements)
 app.use('/api', publicMeasure)
 app.use('/api', clientMood)
+app.use('/api', pushRoutes)
 app.use('/api', publicRoutes)
 app.use('/api', configRoutes)
 app.use('/api/auth', authRoutes)
@@ -57,6 +61,8 @@ app.use('/api/admin', agreementsAdmin)
 app.use('/api/admin', measureAdmin)
 app.use('/api/admin', moodAdmin)
 app.use('/api/admin', libraryAdmin)
+app.use('/api/admin', backupsAdmin)
+app.use('/api/admin', analyticsAdmin)
 app.use('/api/admin', studioRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/cron', cronRoutes)

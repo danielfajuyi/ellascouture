@@ -10,6 +10,7 @@ import { can } from '../lib/permissions.js'
 import { normalizePhone } from '../lib/messaging.js'
 import { assertOrderAccess, myNames, redactOrder, TAILOR_EVENT_KINDS } from '../lib/scope.js'
 import { buildFollowups } from './followups.js'
+import { backupStatus } from '../lib/exportCore.js'
 import { cleanConfig as cleanEstimator } from '../lib/estimatorCore.js'
 import { cleanConfig as cleanTimeline } from '../lib/timelineCore.js'
 import { cleanPolicy } from '../lib/policyCore.js'
@@ -217,6 +218,9 @@ r.get('/alerts', wrap(async (req, res) => {
   const bt = bookQ.data || []
   if (bt.length) out.push({ id: 'bk', tone: 'sky', title: `${bt.length} appointment${bt.length > 1 ? 's' : ''} today`, detail: bt.map((b) => `${b.slot} ${b.name || ''}`).join(' · '), link: '/admin/schedule' })
   for (const p of (bdayQ.data || []).filter((p) => daysUntil(p.birthday) === 0)) out.push({ id: `bd-${p.id}`, tone: 'plum', title: `${p.full_name || 'A customer'}'s birthday today`, detail: 'Send a warm message', link: `/admin/customers/${p.id}` })
+  try { // a backup that is missing or too old is the same as no backup
+    if (can(req.staff, 'backup')) { const { data, error } = await db.from('backup_runs').select('status,created_at').order('created_at', { ascending: false }).limit(30); if (!error) { const st = backupStatus(data || []); if (st.state !== 'ok') out.push({ id: 'backup', tone: 'rose', title: st.state === 'never' ? 'No backup has been made yet' : `Last backup was ${st.days} days ago`, detail: 'Make one now so your customer and order data is safe', link: '/admin/settings?tab=backups' }) } }
+  } catch { /* backups not set up yet */ }
   try { // customer reviews waiting for approval
     if (can(req.staff, 'reviews')) { const { count } = await db.from('reviews').select('id', { count: 'exact', head: true }).eq('status', 'pending'); if (count) out.push({ id: 'rev', tone: 'plum', title: `${count} review${count > 1 ? 's' : ''} to approve`, detail: 'Customers are waiting to be featured', link: '/admin/reviews' }) }
   } catch { /* reviews table not set up yet */ }

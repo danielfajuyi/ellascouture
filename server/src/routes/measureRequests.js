@@ -7,6 +7,7 @@ import { addEvent } from '../lib/inbox.js'
 import { getSetting } from '../lib/settings.js'
 import { ready } from '../lib/schema.js'
 import { todayLagos } from '../lib/dates.js'
+import { pushToStaff } from '../lib/push.js'
 import * as M from '../lib/measureCore.js'
 
 const NOT_READY = 'Run server/supabase/migration_v8.sql in Supabase first (measurement requests).'
@@ -51,6 +52,7 @@ publicMeasure.post('/measure/:token', limiter, wrap(async (req, res) => {
   await db.from('measurement_requests').update({ profile_id: ins.data.id }).eq('id', r.id)
   await writeAudit({ actor: { id: r.client_id, full_name: who, role: 'client' }, action: 'measure.submitted', entity: 'measurement_requests', entityId: r.id, summary: `${who} entered their own measurements (${Object.keys(c.values).length} fields)`, ip: req.ip })
   if (r.order_id) await addEvent(r.order_id, { kind: 'status', title: 'Measurements received', detail: 'Entered by the customer. Please confirm at the next fitting.', actor: who })
+  await pushToStaff('customers', { title: `${who} sent their measurements`, body: 'Check them at the next fitting.', url: `/admin/customers/${r.client_id}`, tag: `meas-${r.id}` })
   res.json({ ok: true, count: Object.keys(c.values).length, warnings: c.warnings.length })
 }))
 

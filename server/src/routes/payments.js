@@ -1,3 +1,4 @@
+import { pushToStaff } from '../lib/push.js'
 import { writeAudit } from '../lib/audit.js'
 import { Router } from 'express'
 import crypto from 'crypto'
@@ -54,6 +55,7 @@ async function settle(reference) {
     if (error) throw new Error(error.message)
     // Money received: leave a trail (who paid what, via Paystack) for disputes.
     await writeAudit({ actor: { id: p.user_id, name: 'Paystack', role: 'system' }, action: 'payment.paystack', entity: p.kind === 'gift_card' ? 'gift_cards' : 'orders', entityId: p.order_id || p.gift_card_id, summary: `Paystack payment of ₦${Number(p.amount_ngn).toLocaleString('en-NG')} confirmed (${reference})`, after: { reference, amount_ngn: p.amount_ngn, kind: p.kind } })
+    await pushToStaff('invoices', { title: 'Payment received', body: `₦${Number(p.amount_ngn).toLocaleString('en-NG')} via Paystack`, url: '/admin/invoices', tag: `pay-${p.id}` })
     return 'success'
   }
   if (['failed', 'abandoned', 'reversed'].includes(tx.status)) await db.from('payments').update({ status: 'failed' }).eq('id', p.id)

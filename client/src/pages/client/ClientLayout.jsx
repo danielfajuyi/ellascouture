@@ -1,3 +1,5 @@
+import { sendAttribution } from '../../lib/attribution'
+import { api as apiCall } from '../../lib/api'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import Icon from '../../components/ui/Icon'
@@ -19,7 +21,7 @@ export default function ClientLayout() {
   const { profile, signOut } = useAuth(), { theme, toggle } = useTheme(), { business } = useConfig(), loc = useLocation()
   const [dash, setDash] = useState(null), [err, setErr] = useState(''), [more, setMore] = useState(false)
   const reload = useCallback(() => api('/me/dashboard').then((d) => { setDash(d); setErr('') }).catch((e) => setErr(e.message)), [])
-  useEffect(() => { document.body.classList.remove('is-site'); reload() }, [])
+  useEffect(() => { document.body.classList.remove('is-site'); reload(); sendAttribution(apiCall) }, [])
   useEffect(() => { setMore(false); window.scrollTo(0, 0) }, [loc.pathname])
   const unread = dash?.unread || 0
   return (
